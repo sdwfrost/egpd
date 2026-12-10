@@ -4,6 +4,13 @@
 
 ### Model fitting (`egpd()`)
 
+* Penalised generalized Waring fits retry an iteration-limited profile
+  coefficient search at the same smoothing parameters. A gradient-based
+  search supplies a new start; the original convergence check must still
+  pass. With automatic restarts, a marginal prefit stuck at a shape bound
+  is compared with its original interior start at the same penalty before
+  selecting the smoothness of the full model.
+
 * Native identity-link DEGPD fits retain the probability in a bounded last
   cell even if the continuous endpoint rounds to an integer. Refit affected
   models: the previous likelihood could silently assign this mass to the

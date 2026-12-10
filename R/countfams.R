@@ -830,7 +830,41 @@ rpoislnorm <- function(n, mu = 1, sigma = 1) {
               likdata$dupid, likdata$duplicate, likdata$offsets)
 }
 .gwaring1fns <- list(d0 = .gwaring1.d0, d120 = .gwaring1.d12, d340 = NULL, m = 1,
-                     iG = .iG_gwaring)
+                     iG = .iG_gwaring, polish.profile = TRUE)
+
+.gwaring_profile_start <- function(beta, likfns, ld, trace) {
+  bx <- .count_box("gwaring")
+  v <- .count_box_values(beta, ld, bx)
+  clamped <- vapply(2:3, function(j) {
+    X <- ld$X[[j]]
+    ncol(X) > 0L && !.is_pinned_block(X) && all(v[[j]] <= bx$lo[j] | v[[j]] >= bx$hi[j])
+  }, logical(1))
+  if (!any(clamped)) return(beta)
+
+  alt <- numeric(length(beta))
+  first <- !duplicated(ld$idpars)
+  alt[first] <- attr(beta, "waring.start")[ld$idpars[first]]
+  ## Compare coefficients at one penalty, not Laplace scores of different rank.
+  score <- function(start) {
+    f <- tryCatch(.profile_inner(start, likfns, ld), error = function(e)
+      list(convergence = 1L, report = conditionMessage(e)))
+    if (!isTRUE(f$convergence == 0L) || .egpd_invalid_objective(f$objective))
+      return(structure(Inf, reason = f$report))
+    why <- .count_wall_report(f$pars, ld, "gwaring")
+    if (is.null(why))
+      why <- .inner_saddle(f, .search.pen, ld, likfns, ld$control$inner$gradtol)
+    if (is.null(why)) ld$gamma * f$objective else structure(Inf, reason = why)
+  }
+  interior <- score(alt)
+  if (!is.finite(interior)) {
+    warning("Waring interior start was not usable: ", attr(interior, "reason"),
+            "; retaining the marginal start.", call. = FALSE)
+  } else if (interior + 0.01 < score(beta)) {
+    if (trace > 0) message("Waring: restarting inside the shape bounds after the marginal prefit.")
+    beta[] <- alt
+  }
+  beta
+}
 
 .plnorm1.d0 <- function(pars, likdata) {
   if (likdata$censored) stop("Censored likelihoods not available for plnorm.")
