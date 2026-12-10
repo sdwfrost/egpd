@@ -253,6 +253,12 @@
 #'   \code{fixed} are fitted once, and every start fits the same data, including the
 #'   same \code{maxdata} and \code{maxspline} subsamples.
 #'
+#'   For a penalised \code{"gwaring"} model without a sandwich adjustment, if
+#'   the marginal prefit leaves a free shape clamped on every row, compare it
+#'   with the interior start before the prefit. Compare penalised likelihoods
+#'   at identical initial smoothing parameters; keep the original start on a
+#'   tie. A genuine negative-binomial limit can still win.
+#'
 #'   Model 2 (EGPD, DEGPD and ZIDEGPD) also tries up to three starts that place
 #'   the two components at different response quantiles. It screens trial scales,
 #'   shapes and mixing weights on at most 512 response ranks; only the best start
@@ -846,6 +852,8 @@ if (!is.null(sp) || nsp == 0L) {
 lik.data$S <- .makeS(S.data, exp(rho0))
 
 ## perform outer iteration
+if (isTRUE(restarts) && !is.null(attr(beta, "waring.start")))
+  beta <- .gwaring_profile_start(beta, family.info$lik.fns, lik.data, trace)
 fit.reml <- .outer(rho0, beta, family.info$lik.fns, lik.data, S.data, control, correctV, lik.data$outer, trace)
 
 sp <- exp(fit.reml$par)

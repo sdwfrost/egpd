@@ -1,15 +1,7 @@
 ## REML functions
 ## Adapted from evgam by Ben Youngman
 
-.reml0 <- function(pars, likfns, likdata, Sdata, beta=NULL) {
-if (is.null(beta))
-  beta <- attr(pars, "beta")
-sp <- exp(pars)
-likdata$S <- .makeS(Sdata, sp)
-## A refit that fails outright (e.g. non-finite derivatives at a trial smoothing
-## parameter) is reported as a failed inner fit, which the outer optimisers reject,
-## instead of aborting the whole fit.
-fitbeta <- try({
+.profile_newton <- function(beta, likfns, likdata) {
   fb <- .newton_step(beta, .nllh.pen, .search.pen, likdata=likdata, likfns=likfns, control=likdata$control$inner)
   ## Retry with a few short gradient steps when Newton stopped short of the gradient
   ## criterion while still predicting a real decrease. A stop at the resolution limit
@@ -24,7 +16,33 @@ fitbeta <- try({
     fb <- .newton_step(fb$par, .nllh.pen, .search.pen, likdata=likdata, likfns=likfns, control=likdata$control$inner)
   }
   fb
-}, silent=TRUE)
+}
+
+.profile_inner <- function(beta, likfns, likdata) {
+  fb <- .profile_newton(beta, likfns, likdata)
+  if (isTRUE(likfns$polish.profile) && isTRUE(fb$convergence == 1L) &&
+      !.egpd_invalid_objective(fb$objective)) {
+    ctl <- likdata$control$inner
+    pol <- .polish_inner(fb, .nllh.pen, .search.pen, likdata, likfns,
+                         gradtol=ctl$gradtol, maxit=min(200L, ctl$itlim))
+    if (pol$gain > 0) {
+      ## The gradient search supplies a start, not a convergence code or a Hessian.
+      retry <- .profile_newton(pol$par, likfns, likdata)
+      if (isTRUE(retry$convergence == 0L) && !.egpd_invalid_objective(retry$objective) &&
+          isTRUE(retry$objective <= fb$objective))
+        fb <- retry
+    }
+  }
+  fb
+}
+
+.reml0 <- function(pars, likfns, likdata, Sdata, beta=NULL) {
+if (is.null(beta))
+  beta <- attr(pars, "beta")
+sp <- exp(pars)
+likdata$S <- .makeS(Sdata, sp)
+## A failed inner fit is not a usable profile value, even at the initial smoothing parameters.
+fitbeta <- try(.profile_inner(beta, likfns, likdata), silent=TRUE)
 if (inherits(fitbeta, "try-error"))
   return(structure(1e20, inner.convergence=1L,
                    inner.report=paste("Inner coefficient optimization failed:",

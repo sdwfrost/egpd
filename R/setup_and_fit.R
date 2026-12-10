@@ -1312,6 +1312,8 @@ attr(beta0, "k") <- k
 attr(beta0, "CH") <- CH
 attr(beta0, "compmode") <- compmode
 attr(beta0, "diagH") <- diagH
+if (!inits.supplied && family == "gwaring" && !likdata$sandwich)
+  attr(beta0, "waring.start") <- inits
 beta0
 }
 
