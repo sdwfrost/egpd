@@ -39,7 +39,11 @@
   with all smoothing parameters at 1 and can run into `xi <= -1` before the
   smoothness adapts. On OpenDengue weekly series (Yemen, Belize, Singapore,
   Bolivia) the staged start reaches the regular optimum found by profiling
-  the shape: `xi` = -0.044, -0.16, -0.21 and 0.17.
+  the shape: `xi` = -0.044, -0.16, -0.21 and 0.17. It about doubles DEGPD
+  fitting time. `options(egpd.degpd.staged = "auto")` runs it only when no
+  other start reached a regular fit, and `"never"` skips it; the default is
+  `"always"`, because under `"auto"` Belize and Bolivia keep regular fits 115
+  and 152 REML units worse.
 
 * The smoothing-parameter search no longer reports convergence when it never
   left its start. If no step along the REML gradient lowers the criterion
@@ -1216,6 +1220,35 @@
 
 ## New features
 
+* `degpd_screen()` fits a DEGPD model with its shape held fixed (by default at
+  0, -0.25 and -0.5) and compares the fits. Before a free-shape fit it
+  reports `bounded`: a negative shape beats `xi = 0`, so the data favour a
+  bounded tail, the case in which free-shape fits fail. On 25 OpenDengue
+  weekly series this flagged all 14 series whose free fits were unstable,
+  and none of the 11 stable ones. Correctly specified simulated bounded tails
+  are flagged too, though, and fit accurately, so `bounded` means "check the
+  free fit", not "it failed". Given a free fit (`fit =`), the screen refits
+  with the shape held at the free estimate and reports the free fit as
+  unreliable when it is non-regular, when its shape is on a lower bound
+  `xi.min`, when a grid shape's REML criterion beats that refit's by more than
+  `tol.fit` (default 2; `beaten`: not at the optimum over the shape), or when
+  the refit's log-likelihood exceeds the free fit's by more than `tol.fit`
+  (`short`: not converged in the other parameters). Neither the free fit's own
+  criterion, which carries the shape's Laplace term (0.9 to 4.3 units), nor
+  its log-likelihood, which ignores differences in smoothing, compares fairly
+  with the grid. On 73 series (OpenDengue, the climate ladder, Project Tycho;
+  trend plus season) the checks flagged three, for `tol.fit` from 1 to 3: the
+  malaria M0 fit at `xi = -0.116` with no other warning (`short` by 36 units,
+  and beaten by `xi = -0.5`), and two dengue fits near `xi = -0.8` beaten by
+  `xi = -0.5` by about 4 units.
+* DEGPD fits (families `"degpd"`, `"ztdegpd"` and `"zidegpd"`, every shape
+  link) record `endpoint.margin`: the smallest relative distance
+  `1 + xi (y + 1) / sigma` between the counts and the fitted support endpoints
+  `sigma / |xi|`, with the row where it is attained. It is 0 at the
+  non-regular corner and at least 1 when no shape is negative. It is
+  descriptive and gives no warning. Simulated bounded tails with
+  `xi = -0.4` give margins of 0.02 to 0.06 with accurate fits, so a small
+  margin alone does not mean a bad REML fit.
 * Fits record `hessian.rank` (the rank of the Hessian behind the standard
   errors and the number of coefficients), and `print()`/`summary()` of `egpd`
   and `fit_hurdle()` fits add a one-line note when it is deficient.

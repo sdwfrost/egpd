@@ -2089,6 +2089,10 @@ if (!is.null(gams$nonregular)) {
                     list(message = paste0("egpd(): ", gams$nonregular$message, "."),
                          call = NULL)))
 }
+## How near the support endpoints of a DEGPD fit come to the counts
+## (.degpd_endpoint_margin), for every shape link. Descriptive only, without a
+## warning: correctly specified bounded-tail fits have small margins too.
+gams$endpoint.margin <- .degpd_endpoint_margin(gams)
 class(gams) <- "egpd"
 return(gams)
 }

@@ -487,6 +487,23 @@ An object of class \code{egpd}. Among its components, \code{logLik} is
   note, \code{confint(method = "wald")} returns \code{NA}, and \code{restarts}
   prefers any regular converged fit.
 
+  \code{endpoint.margin} describes the same distance for every DEGPD fit (families
+  \code{"degpd"}, \code{"ztdegpd"} and \code{"zidegpd"}, any shape link), and is
+  \code{NULL} for other families: a list with the smallest relative \code{margin}
+  \eqn{\min_i \{1 + \xi_i (y_i + 1)/\sigma_i\} = \min_i \{1 - (y_i + 1)/e_i\}}{min_i
+  (1 + xi_i (y_i + 1) / sigma_i)} between the counts and the fitted support endpoints
+  \eqn{e_i = \sigma_i/|\xi_i|}{e_i = sigma_i / |xi_i|}, and the \code{row},
+  \code{count}, \code{endpoint} and \code{shape} where it is attained. The margin is
+  0 at the non-regular corner and at least 1 when no fitted shape is negative. It is
+  descriptive, and gives no warning: it says how bounded the fitted tail is and how
+  close the data come to its end, which is where Hamiltonian Monte Carlo on the same
+  model struggles (on 25 OpenDengue weekly series, every Stan fit with hundreds of
+  divergent transitions had a posterior median margin of 0.15 or less, and every
+  clean one 0.24 or more). It is not by itself a sign of a bad REML fit: simulated
+  bounded tails gave accurate fits with margins of 0.02 to 0.06 (\eqn{\xi = -0.4}{xi
+  = -0.4}, 400 counts). To check that a free-shape fit reached its optimum, see
+  \code{\link{degpd_screen}}.
+
   \code{hessian.rank} is \code{c(rank, npar)}: the numerical rank of the Hessian
   behind \code{Vp} and \code{Vc} (that of the negative log-likelihood -- the adjusted
   one, with a sandwich adjustment -- plus the penalty with smooth terms; \code{Vp} is

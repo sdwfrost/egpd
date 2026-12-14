@@ -83,14 +83,32 @@ test_that("a full-coefficient warm start is used as given", {
 test_that("restarts add the staged start for a smooth DEGPD fit with a negative-capable shape", {
   d <- sim_ximin(200)
   fl <- list(y ~ s(x, k = 6), ~1, ~1)
-  expect_message(egpd(fl, d, family = "degpd", degpd.args = list(m = 1, link = "identity"),
-                      trace = 1), "staged start")
+  messages_of <- function(expr) {
+    msgs <- character()
+    withCallingHandlers(suppressWarnings(expr), message = function(m) {
+      msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
+    msgs
+  }
+  old <- options(egpd.degpd.staged = NULL)
+  on.exit(options(old), add = TRUE)
+  ## by default ("always") for either negative-capable link
+  expect_message(z_all <- egpd(fl, d, family = "degpd",
+                               degpd.args = list(m = 1, link = "identity"), trace = 1),
+                 "staged start from")
   expect_message(egpd(fl, d, family = "degpd", degpd.args = list(m = 1, xi.min = -0.5),
-                      trace = 1), "staged start")
-  ## not when the shape is held fixed, or for the plain log link
-  msgs <- character()
-  withCallingHandlers(
-    suppressWarnings(egpd(fl, d, family = "degpd", degpd.args = list(m = 1), trace = 1)),
-    message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") })
-  expect_false(any(grepl("staged start", msgs)))
+                      trace = 1), "staged start from")
+  ## "auto": only when no other start reached a regular fit (here they do), and never better
+  options(egpd.degpd.staged = "auto")
+  m <- messages_of(z_auto <- egpd(fl, d, family = "degpd",
+                                  degpd.args = list(m = 1, link = "identity"), trace = 1))
+  expect_false(any(grepl("staged start from", m)))
+  expect_true(any(grepl("staged start is not needed", m)))
+  expect_lte(as.numeric(z_all$negREML), as.numeric(z_auto$negREML) + 1e-6)
+  options(egpd.degpd.staged = NULL)
+  ## not for the plain log link, nor with "never"
+  expect_false(any(grepl("staged start", messages_of(
+    egpd(fl, d, family = "degpd", degpd.args = list(m = 1), trace = 1)))))
+  options(egpd.degpd.staged = "never")
+  expect_false(any(grepl("staged start", messages_of(
+    egpd(fl, d, family = "degpd", degpd.args = list(m = 1, link = "identity"), trace = 1)))))
 })

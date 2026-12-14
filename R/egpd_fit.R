@@ -432,6 +432,23 @@
 #'   note, \code{confint(method = "wald")} returns \code{NA}, and \code{restarts}
 #'   prefers any regular converged fit.
 #'
+#'   \code{endpoint.margin} describes the same distance for every DEGPD fit (families
+#'   \code{"degpd"}, \code{"ztdegpd"} and \code{"zidegpd"}, any shape link), and is
+#'   \code{NULL} for other families: a list with the smallest relative \code{margin}
+#'   \eqn{\min_i \{1 + \xi_i (y_i + 1)/\sigma_i\} = \min_i \{1 - (y_i + 1)/e_i\}}{min_i
+#'   (1 + xi_i (y_i + 1) / sigma_i)} between the counts and the fitted support endpoints
+#'   \eqn{e_i = \sigma_i/|\xi_i|}{e_i = sigma_i / |xi_i|}, and the \code{row},
+#'   \code{count}, \code{endpoint} and \code{shape} where it is attained. The margin is
+#'   0 at the non-regular corner and at least 1 when no fitted shape is negative. It is
+#'   descriptive, and gives no warning: it says how bounded the fitted tail is and how
+#'   close the data come to its end, which is where Hamiltonian Monte Carlo on the same
+#'   model struggles (on 25 OpenDengue weekly series, every Stan fit with hundreds of
+#'   divergent transitions had a posterior median margin of 0.15 or less, and every
+#'   clean one 0.24 or more). It is not by itself a sign of a bad REML fit: simulated
+#'   bounded tails gave accurate fits with margins of 0.02 to 0.06 (\eqn{\xi = -0.4}{xi
+#'   = -0.4}, 400 counts). To check that a free-shape fit reached its optimum, see
+#'   \code{\link{degpd_screen}}.
+#'
 #'   \code{hessian.rank} is \code{c(rank, npar)}: the numerical rank of the Hessian
 #'   behind \code{Vp} and \code{Vc} (that of the negative log-likelihood -- the adjusted
 #'   one, with a sandwich adjustment -- plus the penalty with smooth terms; \code{Vp} is
@@ -671,10 +688,27 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
     ## below a negative binomial fit of the same mean, while this one reaches the regular
     ## optimum. (It cannot help where the penalised likelihood itself rises into the
     ## corner; a lower bound xi.min > -1 excludes that.)
+    ## It costs a fit with the shape held at 0 and a full start: on the 15-cell climate
+    ## ladder the DEGPD fitting time doubled (median 2.3 times per fit), and the selected
+    ## fit changed only where every other start had ended in the non-regular corner. Yet
+    ## running it only then (options(egpd.degpd.staged = "auto")) loses the cases it was
+    ## made for: on Belize and Bolivia the other starts reach regular fits 115 and 152
+    ## REML units worse than the staged start's. So it runs every time by default
+    ## ("always"); "auto" is an opt-in saving for large batches, and "never" skips it.
+    converged <- function()
+      which(vapply(cand, function(z) !is.null(z) && isTRUE(z$convergence == 0L) &&
+                     is.finite(as.numeric(z$logLik)), logical(1)))
+    nonreg <- function(k) !is.null(cand[[k]]$nonregular)
+    staged <- match.arg(getOption("egpd.degpd.staged", "always"), c("always", "auto", "never"))
+    want_staged <- switch(staged, always = TRUE, never = FALSE,
+                          auto = !any(!vapply(converged(), nonreg, logical(1))))
     xi_pinned <- length(fixed) && 2L %in% suppressWarnings(vapply(
       names(fixed), .match_param_name, integer(1), ptab = family.info$ptab))
     proto <- Find(Negate(is.null), cand)
-    if (family == "degpd" && (idlink || (shifted && xmin < 0)) && !xi_pinned &&
+    if (trace > 0 && !want_staged && staged == "auto" && family == "degpd" &&
+        (idlink || (shifted && xmin < 0)) && !xi_pinned && !is.null(proto) && length(proto$sp))
+      message("DEGPD restarts: a start reached a regular fit; the staged start is not needed.")
+    if (want_staged && family == "degpd" && (idlink || (shifted && xmin < 0)) && !xi_pinned &&
         !is.null(proto) && length(proto$sp)) {
       v0 <- 0
       .rng_restore(rng0)
@@ -695,9 +729,6 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
         }
       }
     }
-    converged <- function()
-      which(vapply(cand, function(z) !is.null(z) && isTRUE(z$convergence == 0L) &&
-                     is.finite(as.numeric(z$logLik)), logical(1)))
     ## The best converged fit by the criterion the fits optimised (.pick_start). For the
     ## continuous EGPD the default fit stands unless another start improves on it by
     ## more than 0.01: the other starts mostly reach the same optimum, where a smooth
@@ -747,7 +778,6 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
     ## endpoint pinned, negREML 1670.0, while the other starts reached the regular
     ## xi = -0.224, negREML 1054.0; on 06_lassa_national M3_DLNM the only "converged"
     ## start had never left sp = 1.)
-    nonreg <- function(k) !is.null(cand[[k]]$nonregular)
     if (length(keep)) {
       reg <- keep[!vapply(keep, nonreg, logical(1))]
       best <- best_of(if (length(reg)) reg else keep)
@@ -1237,6 +1267,40 @@ return(gams)
                         "the fit is no evidence of a bounded tail"))
 }
 
+## How close the fitted upper support endpoints of a DEGPD fit come to the counts, on
+## a relative scale: margin = min over rows of 1 + xi (y + 1) / sigma = 1 - (y + 1) / e,
+## with e = sigma / |xi| the endpoint of a row with xi < 0. It is 0 where some endpoint
+## is at the top of its count's cell (the kink .degpd_nonregular flags), and at least 1
+## when every row's shape is >= 0 (no finite endpoint). Unlike `nonregular` it is
+## computed for every shape link (identity, log, a lower bound xi.min) and families
+## "degpd", "ztdegpd" and "zidegpd". It is descriptive, not a test of the fit: on 25
+## OpenDengue weekly series (M2 mean, 2026-12) every fit whose Stan twin had hundreds of
+## divergent transitions had a posterior median margin of 0.15 or less, and every fit
+## that sampled cleanly 0.24 or more; but correctly specified simulated bounded tails
+## (n = 400, smooth scale, identity link) gave accurate REML fits with margins of
+## 0.02-0.06 at xi = -0.4 and 0.11-0.37 at xi = -0.2, so a small margin alone is no sign
+## of a bad REML fit. Returns list(margin, row, count, endpoint, shape), or NULL for
+## other families or when it cannot be computed.
+.degpd_endpoint_margin <- function(fit) {
+  if (!(as.vector(fit$family) %in% c("degpd", "ztdegpd", "zidegpd")))
+    return(NULL)
+  nm <- names(fit)[1:2]
+  if (!identical(nm[1L], "logscale") || !(nm[2L] %in% c("shape", "logshape")))
+    return(NULL)
+  y <- fit$likdata$y[, 1]
+  ls <- fit[[1L]]$fitted
+  xi <- tryCatch(.egpd_invlink(fit, nm[2L], fit[[2L]]$fitted), error = function(e) NULL)
+  if (is.null(xi) || length(ls) != length(y) || length(xi) != length(y))
+    return(NULL)
+  r <- 1 + xi * (y + 1) / exp(ls)
+  ok <- which(is.finite(r))
+  if (!length(ok))
+    return(NULL)
+  j <- ok[which.min(r[ok])]
+  list(margin = r[j], row = j, count = y[j],
+       endpoint = if (xi[j] < 0) exp(ls[j]) / -xi[j] else Inf, shape = xi[j])
+}
+
 ## The random-number state that each restart starts from, so that every start draws
 ## the same maxdata and maxspline subsamples, or NULL when no subsample is drawn
 ## (`need` FALSE). A state is created first if there is none (as simulate() does):
@@ -1502,6 +1566,7 @@ out[[1]] <- .parametric.summary.egpd(object)
 out[[2]] <- .smooth.summary.egpd(object)
 out$hessian.rank <- object$hessian.rank
 out$nonregular <- object$nonregular
+out$endpoint.margin <- object$endpoint.margin
 class(out) <- "summary.egpd"
 out
 }
