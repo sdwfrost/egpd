@@ -19,6 +19,9 @@
               .egpd_apply_unlink(fn, eta - h, name)) / (2 * h))
     }
   }
+  xmin <- object$likfns$xi.min
+  if (identical(name, "logshape") && !is.null(xmin) && xmin != 0)
+    return(if (deriv) exp(eta) else xmin + exp(eta))
   if (identical(name, "logshape") && isTRUE(object$likdata$bounded.xi) &&
       !isTRUE(object$likfns$identity.xi)) {
     a <- object$likdata$xi.max

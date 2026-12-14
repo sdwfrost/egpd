@@ -265,3 +265,56 @@
 .degpd4idfns <- .make_degpd_id_fns(4, degpd4d0, degpd4d12, 4, .iG4_degpd)
 .degpd5idfns <- .make_degpd_id_fns(5, degpd5d0, degpd5d12, 3, .iG5_degpd)
 .degpd6idfns <- .make_degpd_id_fns(6, degpd6d0, degpd6d12, 3, .iG6_degpd)
+
+## Shape bounded below (degpd.args$xi.min, log link): xi = xi.min + exp(eta). The
+## default log link is the case xi.min = 0. A bound above -1 keeps the fit out of the
+## non-regular corner xi <= -1, where a flexible scale can pin the support endpoint
+## sigma/|xi| to the observed counts and the likelihood keeps rising (.degpd_nonregular).
+## The identity-link kernels (all six carriers, accurate for negative xi) evaluate the
+## likelihood: each row's xi enters as the shape offset, with the shape coefficients
+## set to zero, and the per-row shape derivatives are mapped to eta by the chain rule
+## (dxi/deta = d2xi/deta2 = exp(eta)). No analytic third derivatives: the outer
+## smoothing-parameter search uses finite differences.
+.degpd_shift_fns <- function(idfns, xi.min) {
+  prep <- function(pars, likdata) {
+    np <- length(likdata$X)
+    b <- split(pars, factor(likdata$idpars, levels = seq_len(np)))[[2L]]
+    eta <- as.numeric(likdata$X[[2L]] %*% b)
+    if (isTRUE(likdata$duplicate == 1)) eta <- eta[likdata$dupid + 1L]
+    if (length(likdata$offsets[[2L]])) eta <- eta + likdata$offsets[[2L]]
+    u <- exp(eta)
+    ld <- likdata
+    ld$offsets[[2L]] <- xi.min + u
+    p2 <- pars
+    p2[likdata$idpars == 2L] <- 0
+    list(pars = p2, likdata = ld, u = u)
+  }
+  d0 <- function(pars, likdata) {
+    q <- prep(pars, likdata)
+    if (!all(is.finite(q$u))) return(Inf)
+    idfns$d0(q$pars, q$likdata)
+  }
+  d12 <- function(pars, likdata) {
+    q <- prep(pars, likdata)
+    out <- idfns$d120(q$pars, q$likdata)
+    .xi_chain_apply(out, length(likdata$X), q$u, q$u)
+  }
+  list(d0 = d0, d120 = d12, d340 = NULL, m = idfns$m, iG = idfns$iG, xi.min = xi.min)
+}
+
+## Map per-row derivatives with respect to xi (parameter 2) to a predictor eta with
+## xi = g(eta): mp = g'(eta), mpp = g''(eta). Same packing as .bounded_xi_chain.
+.xi_chain_apply <- function(out, npar, mp, mpp) {
+  col_ij <- function(i, j) {
+    off <- 0L; if (i > 0) for (r in 0:(i - 1)) off <- off + (npar - r)
+    npar + off + (j - i) + 1L
+  }
+  xi0 <- 1L
+  g <- out[, 2L]; cdd <- col_ij(xi0, xi0); hdd <- out[, cdd]
+  out[, 2L] <- g * mp
+  for (k in 0:(npar - 1)) if (k != xi0) {
+    cc <- col_ij(min(k, xi0), max(k, xi0)); out[, cc] <- out[, cc] * mp
+  }
+  out[, cdd] <- hdd * mp^2 + g * mpp
+  out
+}

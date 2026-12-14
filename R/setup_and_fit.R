@@ -809,9 +809,11 @@ list(lik.data=lik.data, gotsmooth=gotsmooth, data=data, gams=gams, sandwich=lik.
 ## (the default log xi = 0.05, i.e. xi = 1.05, became xi = 0.199 for xi.max = 0.2),
 ## on the plateau where the likelihood no longer depends on eta: Newton's steps there
 ## are erratic and the gradient criterion holds wherever they stop.
-.shape_eta <- function(xi, identity = FALSE, xi.max = Inf, cap = 0.5) {
+.shape_eta <- function(xi, identity = FALSE, xi.max = Inf, cap = 0.5, xi.min = 0) {
   if (identity)
     return(xi)
+  if (!is.null(xi.min) && xi.min != 0)       # xi = xi.min + exp(eta); keep starts inside
+    return(log(pmax(xi - xi.min, 1e-3)))
   if (is.null(xi.max) || !is.finite(xi.max))
     return(log(xi))
   xi <- pmin(xi, cap * xi.max)
@@ -1055,7 +1057,9 @@ if (is.null(inits)) {
     ## non-finite" before the optimiser can take a step. Seed the same xi under both,
     ## and under the bounded link (xi.max) map it inside the cap (.shape_eta).
     xm <- if (is.null(likdata$xi.max)) Inf else likdata$xi.max
+    xmin <- if (is.null(likfns$xi.min)) 0 else likfns$xi.min
     xi0 <- if (isTRUE(likfns$identity.xi)) exp(.05) else
+      if (xmin != 0) .shape_eta(exp(.05), xi.min = xmin) else
       if (is.finite(xm)) .shape_eta(exp(.05), xi.max = xm) else .05
     inits[1:2] <- c(log(mean(likdata$y[,1])), xi0)
     if (attr(family, "type") == 6)
@@ -1195,6 +1199,13 @@ if (is.null(inits)) {
     if (length(eta)) beta0[eta] <- .start_coefficients(inits, likdata0)[eta]
   }
 }
+## A package-internal warm start (egpd()'s staged DEGPD restart) supplies every
+## coefficient, not one intercept per parameter: use it as it is.
+full.coef <- isTRUE(attr(inits, "egpd.full.coef")) &&
+  length(inits) == sum(vapply(likdata$X, ncol, 1L))
+if (full.coef) {
+  beta0 <- as.numeric(inits)
+} else
 beta0 <- unlist(lapply(seq_len(npar), function(i) {
   nci <- ncol(likdata$X[[i]])
   ## a 0-column (offset-only) block contributes no coefficients; a pinned block's
@@ -2142,7 +2153,8 @@ return(gams)
 ## the natural name all refer to the same parameter, and the value is always on the
 ## RESPONSE scale whichever spelling is used, so fixed = list(kappa = 1) and
 ## list(lkappa = 1) both mean "kappa = 1".
-.setup.fixed.egpd <- function(fixed, formula, data, nms, xi.max=Inf, ptab=NULL, unlink=NULL) {
+.setup.fixed.egpd <- function(fixed, formula, data, nms, xi.max=Inf, ptab=NULL, unlink=NULL,
+                              xi.min=0) {
   if (is.null(names(fixed)) || any(!nzchar(names(fixed))))
     stop("`fixed` must be a named list, e.g. fixed = list(kappa = 1)", call. = FALSE)
   if (is.null(nms))
@@ -2179,11 +2191,15 @@ return(gams)
       link <- ptab$links[i]
       if (link %in% c("logit", "probit", "cloglog") && (v <= 0 || v >= 1))
         stop(sprintf("fixed$%s must be strictly between zero and one", nm), call. = FALSE)
-      if (link == "log" && v <= 0)
+      shifted <- nms[i] == "lxi" && xi.min != 0
+      if (shifted && v <= xi.min)
+        stop(sprintf("fixed$%s must exceed degpd.args$xi.min = %g", nm, xi.min), call. = FALSE)
+      if (!shifted && link == "log" && v <= 0)
         stop(sprintf("fixed$%s must be positive (it is fitted on the log scale)", nm),
              call. = FALSE)
-      eta <- switch(link, log = log(v), logit = qlogis(v), probit = qnorm(v),
-                    cloglog = log(-log1p(-v)), identity = v)
+      eta <- if (shifted) log(v - xi.min) else
+        switch(link, log = log(v), logit = qlogis(v), probit = qnorm(v),
+               cloglog = log(-log1p(-v)), identity = v)
       if (nms[i] == "lxi" && is.finite(xi.max)) {
         if (v >= xi.max)
           stop("Fixed xi must be strictly below xi.max.", call.=FALSE)

@@ -149,7 +149,18 @@ Must be a positive scalar; a finite cap cannot be combined with
 \code{link = "identity"}. Default and restart shape starts are placed inside
 the cap (at most \code{xi.max / 2}), since near the cap, and as \eqn{\xi \to 0},
 the likelihood barely depends on \eqn{\eta} and a fit can stop there short of
-the optimum (see \code{restarts}).}
+the optimum (see \code{restarts}). \code{xi.min} (default 0) bounds the
+shape below instead, through the shifted log link
+\eqn{\xi = \texttt{xi.min} + \exp(\eta)} (the default log link is
+\code{xi.min = 0}); a negative bound such as \code{xi.min = -0.5} admits
+bounded tails while keeping the fit out of the non-regular corner
+\eqn{\xi \le -1}, where a flexible scale can pin the support endpoint to the
+counts. It applies to every DEGPD model (family \code{"degpd"} only), cannot
+be combined with \code{link = "identity"} or a finite \code{xi.max}, and has
+no analytic third derivatives, so smoothing parameters are selected with
+finite-difference REML derivatives. \code{predict()}, \code{confint()} and
+\code{fixed} use the natural shape \eqn{\xi} (\code{fixed} values must
+exceed \code{xi.min}).}
 
 \item{zidegpd.args}{a list of arguments for ZIDEGPD family (e.g., m=1)}
 

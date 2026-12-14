@@ -15,6 +15,15 @@
   identical(degpd$link, "identity")
 }
 
+## A lower bound on the DEGPD shape under the log link (xi = xi.min + exp(eta)); 0, the
+## plain log link, when degpd.args$xi.min is not given (validated in egpd()).
+.degpd_xi_min <- function(degpd) {
+  v <- degpd$xi.min
+  if (is.null(v)) 0 else as.numeric(v)
+}
+.degpd_id_fns_for <- function(m)
+  switch(m, .degpd1idfns, .degpd2idfns, .degpd3idfns, .degpd4idfns, .degpd5idfns, .degpd6idfns)
+
 .setup.family.egpd <- function(family, egpd, degpd, zidegpd, comppareto, formula, likfns) {
   nat <- NULL
   if (family == "egpd") {
@@ -113,6 +122,9 @@
     } else {
       stop("degpd$m must be 1, 2, 3, 4, 5, or 6.")
     }
+    xmin <- .degpd_xi_min(degpd)
+    if (xmin != 0 && !.degpd_identity_link(degpd))
+      lik.fns <- .degpd_shift_fns(.degpd_id_fns_for(degpd$m), xmin)
   } else if (family == "zidegpd") {
     if (is.null(zidegpd$m))
       zidegpd$m <- 1

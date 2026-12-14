@@ -4,6 +4,43 @@
 
 ### Model fitting (`egpd()`)
 
+* With `restarts = TRUE` and the identity shape link, DEGPD fits also try
+  bounded-tail starts: `xi = -0.25`, with the scale
+  putting the support endpoint at 1.5 times the largest count. The
+  positive-shape starts could reach a negative shape only by crossing into
+  the non-regular corner `xi <= -1`. On the national malaria M0 climate
+  model all five starts ended there (best log-likelihood -1063.7), while
+  the new start reaches the regular `xi = -0.116` (log-likelihood -1057.2),
+  which restart selection prefers. Such fits take longer: three extra
+  starts.
+
+* `degpd.args$xi.min` bounds the DEGPD shape from below through the shifted
+  log link `xi = xi.min + exp(eta)` (the default log link is `xi.min = 0`).
+  With a negative bound, for example `xi.min = -0.5`, a fit can have a bounded
+  tail but cannot enter the non-regular corner `xi <= -1`, where a flexible
+  scale pins the support endpoint to the counts and the likelihood keeps
+  rising. All six carriers are available, evaluated by the identity-link
+  kernels with a chain rule. There are no analytic third derivatives, so
+  smoothing parameters use finite-difference REML derivatives. `predict()`,
+  `confint()` and `fixed` work on the natural `xi`. Combining it with
+  `link = "identity"` or a finite `xi.max` is an error. On OpenDengue weekly
+  series with a time-by-season interaction, the identity link went to
+  `xi = -1` for the Philippines (log-likelihood -4581.5, 5 df) and Cambodia.
+  With `xi.min = -0.5` both reach a regular fit on the bound (-4210.9 for the
+  Philippines, 56 df). A shape on the bound means the likelihood prefers a
+  lighter tail than the bound allows, and the Wald interval there collapses
+  to the bound.
+
+* With `restarts = TRUE`, a DEGPD fit with smooths whose shape can be
+  negative (identity link, or `xi.min < 0`) also tries a staged start: the
+  model is fitted with `xi` held at 0, and the shape is then freed from that
+  fit's coefficients and smoothing parameters. Internally, `inits` can now
+  carry a full coefficient vector. Every other start begins from intercepts
+  with all smoothing parameters at 1 and can run into `xi <= -1` before the
+  smoothness adapts. On OpenDengue weekly series (Yemen, Belize, Singapore,
+  Bolivia) the staged start reaches the regular optimum found by profiling
+  the shape: `xi` = -0.044, -0.16, -0.21 and 0.17.
+
 * The smoothing-parameter search no longer reports convergence when it never
   left its start. If no step along the REML gradient lowers the criterion
   (typically `sp` exactly 1, the default start), the analytic gradient is

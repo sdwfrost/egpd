@@ -104,7 +104,18 @@
 #'   \code{link = "identity"}. Default and restart shape starts are placed inside
 #'   the cap (at most \code{xi.max / 2}), since near the cap, and as \eqn{\xi \to 0},
 #'   the likelihood barely depends on \eqn{\eta} and a fit can stop there short of
-#'   the optimum (see \code{restarts}).
+#'   the optimum (see \code{restarts}). \code{xi.min} (default 0) bounds the
+#'   shape below instead, through the shifted log link
+#'   \eqn{\xi = \texttt{xi.min} + \exp(\eta)} (the default log link is
+#'   \code{xi.min = 0}); a negative bound such as \code{xi.min = -0.5} admits
+#'   bounded tails while keeping the fit out of the non-regular corner
+#'   \eqn{\xi \le -1}, where a flexible scale can pin the support endpoint to the
+#'   counts. It applies to every DEGPD model (family \code{"degpd"} only), cannot
+#'   be combined with \code{link = "identity"} or a finite \code{xi.max}, and has
+#'   no analytic third derivatives, so smoothing parameters are selected with
+#'   finite-difference REML derivatives. \code{predict()}, \code{confint()} and
+#'   \code{fixed} use the natural shape \eqn{\xi} (\code{fixed} values must
+#'   exceed \code{xi.min}).
 #' @param zidegpd.args a list of arguments for ZIDEGPD family (e.g., m=1)
 #' @param gpig.args a list of arguments controlling how the GPIG/ZIGPIG pmf is
 #'   evaluated, passed to \code{\link{gpig_control}}: \code{method} (one of
@@ -476,6 +487,19 @@ if (!is.numeric(xi.max) || length(xi.max) != 1L || is.na(xi.max) || xi.max <= 0)
   stop("`degpd.args$xi.max` must be a positive scalar (or Inf)", call. = FALSE)
 if (family %in% c("degpd", "ztdegpd") && identical(degpd.args$link, "identity") && is.finite(xi.max))
   stop("finite `xi.max` cannot be combined with the identity shape link", call. = FALSE)
+## degpd.args$xi.min: a lower bound on the shape under the log link, xi = xi.min + exp(eta)
+xi.min <- if (is.null(degpd.args$xi.min)) 0 else degpd.args$xi.min
+if (!is.numeric(xi.min) || length(xi.min) != 1L || !is.finite(xi.min))
+  stop("`degpd.args$xi.min` must be a finite number", call. = FALSE)
+if (xi.min != 0) {
+  if (family != "degpd")
+    stop("`degpd.args$xi.min` is available for family = \"degpd\" only", call. = FALSE)
+  if (identical(degpd.args$link, "identity"))
+    stop("`degpd.args$xi.min` bounds the log shape link (xi = xi.min + exp(eta)); ",
+         "it cannot be combined with link = \"identity\"", call. = FALSE)
+  if (is.finite(xi.max))
+    stop("`degpd.args$xi.min` cannot be combined with a finite `xi.max`", call. = FALSE)
+}
 if (family == "degpd" && !is.null(degpd.args$m) &&
     (!is.numeric(degpd.args$m) || length(degpd.args$m) != 1L ||
      is.na(degpd.args$m) || !(degpd.args$m %in% 1:6)))
@@ -532,6 +556,10 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
     ## the shape link the starts are written for: a finite xi.max bounds DEGPD's shape
     ## (ZIDEGPD ignores it), and .shape_eta() keeps those starts inside the cap
     xm <- if (family == "degpd" && !idlink) xi.max else Inf
+    ## a lower bound on the shape under the log link (degpd.args$xi.min): xi = xi.min + exp(eta)
+    xmin <- if (family == "degpd" && !idlink) xi.min else 0
+    shifted <- xmin != 0
+    shape_eta <- function(v) if (shifted) .shape_eta(v, xi.min = xmin) else .shape_eta(v, idlink, xm)
     nrest <- family.info$npar - 2L - zi
     ## a moderate zero-inflation start: at most half of the observed zeros
     pi0 <- min(max(mean(yv == 0, na.rm = TRUE) / 2, 0.01), 0.5)
@@ -554,9 +582,28 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
     scale0 <- if (cont) log(ybar) else log(ybar + 1)
     starts <- c(list(NULL), unlist(lapply(c(0.05, 0.3), function(v)
                  lapply(fills, function(cf)
-                   .eta_start(c(scale0, .shape_eta(v, idlink, xm), cf,
+                   .eta_start(c(scale0, shape_eta(v), cf,
                                 if (zi) stats::qlogis(pi0))))),
                  recursive = FALSE))
+    ## For a discrete fit under the identity shape link, bounded-tail starts as well: xi = -0.25, its
+    ## scale putting the endpoint sigma/|xi| at 1.5 times the largest count (so every
+    ## count starts inside the support), with the fills above and a sharp carrier
+    ## (log kappa = log 8). The positive-shape starts reach a negative shape only by
+    ## crossing to the non-regular corner xi <= -1 on bounded series: on
+    ## 13_malaria_national M0 all five ended there (best logLik -1063.7), while the
+    ## start xi = -0.25, kappa = 8 reaches the regular xi = -0.116 (logLik -1057.2),
+    ## which the selection below then prefers.
+    ymax <- suppressWarnings(max(yv, na.rm = TRUE))
+    ## Under a lower shape bound below -0.25 (xi.min) the same starts apply, mapped
+    ## onto the shifted log link.
+    if (!cont && (idlink || (shifted && xmin < -0.25)) && is.finite(ymax) && ymax > 0) {
+      xneg <- -0.25
+      scale_neg <- log(abs(xneg) * 1.5 * (ymax + 1))
+      negfills <- c(fills, list(rep(log(8), nrest)))
+      starts <- c(starts, lapply(negfills, function(cf)
+        .eta_start(c(scale_neg, shape_eta(xneg), cf,
+                     if (zi) stats::qlogis(pi0)))))
+    }
     ## Every start also draws the same maxdata and maxspline subsamples: the
     ## random-number state is set back before each one (the subsamples used to be
     ## redrawn for every start, and the best log-likelihood then picked the easiest).
@@ -566,22 +613,22 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
     ## deprecation reported, once). Re-evaluating match.call() in the caller's frame
     ## used to re-evaluate the caller's expressions as well (and had to find that
     ## frame from inside lapply(), #6).
-    fit_start <- function(s0, dargs = degpd.args)
-      egpd(formula, data, family = family, correctV = correctV, rho0 = rho0,
+    fit_start <- function(s0, dargs = degpd.args, rho = rho0, fx = fixed)
+      egpd(formula, data, family = family, correctV = correctV, rho0 = rho,
            inits = s0, outer = outer, control = control, removeData = removeData,
            trace = trace, knots = knots, maxdata = maxdata, maxspline = maxspline,
            compact = compact, egpd.args = egpd.args, degpd.args = dargs,
            zidegpd.args = zidegpd.args, comppareto.args = comppareto.args,
            gpig.args = gpig.args, sandwich.args = sandwich.args, custom.fns = custom.fns,
-           sp = sp, gamma = gamma, fixed = fixed, restarts = FALSE)
+           sp = sp, gamma = gamma, fixed = fx, restarts = FALSE)
     err <- NULL
     cand_warns <- list()
-    run_start <- function(k) {
+    run_start <- function(k, rho = rho0) {
       .rng_restore(rng0)
       ws <- list()
       val <- tryCatch(
         withCallingHandlers(
-          fit_start(starts[[k]]),
+          fit_start(starts[[k]], rho = rho),
           warning = function(w) {
             ws[[length(ws) + 1L]] <<- w
             invokeRestart("muffleWarning")
@@ -614,6 +661,40 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
       starts <- unique(lapply(starts, function(s0) if (is.null(s0)) s0 else replace(s0, pin, 0)))
     }
     for (k in seq_along(starts)[-1L]) cand[k] <- list(run_start(k))
+    ## Staged start for a DEGPD fit with smooths whose shape may be negative (identity
+    ## link, or a lower bound xi.min < 0): fit with the shape held at 0 first, then free
+    ## it from that fit's coefficients and smoothing parameters. Every other start begins
+    ## from intercepts with all smoothing parameters at 1, where the coefficient search
+    ## can run into the non-regular corner xi <= -1 before the smoothness adapts, even when
+    ## a regular optimum exists: on OpenDengue weekly series with a time-by-season
+    ## interaction (Yemen, Belize, Singapore, Bolivia) every such start ended there or far
+    ## below a negative binomial fit of the same mean, while this one reaches the regular
+    ## optimum. (It cannot help where the penalised likelihood itself rises into the
+    ## corner; a lower bound xi.min > -1 excludes that.)
+    xi_pinned <- length(fixed) && 2L %in% suppressWarnings(vapply(
+      names(fixed), .match_param_name, integer(1), ptab = family.info$ptab))
+    proto <- Find(Negate(is.null), cand)
+    if (family == "degpd" && (idlink || (shifted && xmin < 0)) && !xi_pinned &&
+        !is.null(proto) && length(proto$sp)) {
+      v0 <- 0
+      .rng_restore(rng0)
+      f1 <- tryCatch(suppressWarnings(fit_start(NULL, fx = c(fixed, list(xi = v0)))),
+                     error = function(e) NULL)
+      if (!is.null(f1) && isTRUE(f1$convergence == 0L)) {
+        nb <- vapply(proto$likdata$X, ncol, 1L)
+        b1 <- split(unlist(f1$coefficients),
+                    factor(f1$likdata$idpars, levels = seq_along(f1$likdata$X)))
+        blocks <- lapply(seq_along(nb), function(i)
+          if (i == 2L) c(shape_eta(v0), rep(0, nb[i] - 1L)) else b1[[i]])
+        if (length(blocks) == length(nb) && all(lengths(blocks) == nb)) {
+          k <- length(starts) + 1L
+          starts[[k]] <- structure(as.numeric(unlist(blocks)), egpd.full.coef = TRUE)
+          rho1 <- if (length(f1$sp) == length(proto$sp)) log(f1$sp) else rho0
+          cand[k] <- list(run_start(k, rho = rho1))
+          if (trace > 0) message("DEGPD restarts: staged start from the fit with xi held at 0.")
+        }
+      }
+    }
     converged <- function()
       which(vapply(cand, function(z) !is.null(z) && isTRUE(z$convergence == 0L) &&
                      is.finite(as.numeric(z$logLik)), logical(1)))
@@ -775,6 +856,7 @@ if (!(family %in% c("degpd", "ztdegpd")) || isTRUE(family.info$lik.fns$identity.
 ## pins kappa itself rather than log kappa.
 if (length(fixed)) {
   .fx <- .setup.fixed.egpd(fixed, formula, data, family.info$nms, xi.max = xi.max,
+                           xi.min = if (family == "degpd") xi.min else 0,
                            ptab = family.info$ptab,
                            unlink = if (family == "custom") family.info$lik.fns$unlink)
   formula <- .fx$formula
@@ -829,6 +911,7 @@ data <- temp.data$data
 ## Only DEGPD's log-shape link supports a finite cap.
 temp.data$lik.data$xi.max <- xi.max
 temp.data$lik.data$bounded.xi <- is.finite(xi.max)
+temp.data$lik.data$xi.min <- if (family == "degpd") xi.min else 0
 ## The analytic log-determinant contractions combine d340, which has one row per
 ## observation, with the design rows, of which a compact fit keeps one per distinct
 ## covariate row -- for every family that has third derivatives (continuous EGPD
