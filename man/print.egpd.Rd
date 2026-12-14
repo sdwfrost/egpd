@@ -16,6 +16,7 @@ The call of the object (invisibly)
 }
 \description{
 Prints the formulae of the fit, a note if a linear predictor sits on a plateau
-of its link (component \code{plateau}, see \code{\link{egpd}}), and a note if the
-Hessian behind the standard errors is singular (component \code{hessian.rank}).
+of its link (component \code{plateau}, see \code{\link{egpd}}), a note if the
+Hessian behind the standard errors is singular (component \code{hessian.rank}), and
+a note if a DEGPD fit is non-regular (component \code{nonregular}).
 }

@@ -1002,6 +1002,14 @@
   }
   if (type %in% c(4L, 5L)) {
     lG4 <- .egpd_logG4(u, delta)
+    if (type == 5L) {
+      ## kappa/2 multiplies log G4: where G4 > 1/2 take log G4 = log1p(-S4)
+      ## from the direct survivor, since log(G4) keeps only absolute accuracy
+      ## (and u rounds to one for large A, where G4 itself is NaN).
+      lS4 <- .egpd_lS_direct(A, 4L, prob, kappa, delta)
+      j <- which(!is.na(lS4) & lS4 < -log(2))
+      lG4[j] <- .log1mexp(lS4[j])
+    }
     return(if (type == 4L) lG4 else (kappa / 2) * lG4)
   }
   .logspace_add(log(prob) + kappa * logu, log1p(-prob) + delta * logu)

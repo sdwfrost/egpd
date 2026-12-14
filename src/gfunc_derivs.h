@@ -11,6 +11,7 @@
 #include <functional>
 #include <limits>
 #include "egpd_jet.h"
+#include "gpd_endpoint.h"
 
 // Continuous GPD log survival, including its removable singularity at xi=0.
 // The series also keeps numerical differentiation smooth through zero.
@@ -73,11 +74,24 @@ static inline double egpd_log_G3(double A, double logA, double ldelta) {
   return -A + logA + std::log(egpd_expm1_over_z(A) - term2);
 }
 
+// 1 + xi*y/sigma next to the xi < 0 endpoint (xi*z < -1/2), from the fused
+// residual as in the DEGPD evaluators and the R functions: the rounded 1 + xi*z
+// carries an absolute error ~eps, so a gap of 1e-12 was off by ~1e-4 (relative)
+// and the log density by ~(1/|xi|) 1e-4. Returns NaN when not applicable.
+static inline double egpd_cont_endpoint_gap(double y, double lpsi, double xi) {
+  const double scale = std::exp(lpsi);
+  if (!(xi < 0.0) || !(scale > 0.0) || !std::isfinite(scale)) return R_NaN;
+  if (!(xi * (y / scale) < -0.5)) return R_NaN;
+  return egpd_endpoint_gap(y, scale, xi);
+}
+
 static inline bool egpd_cont_oos(double y, double lpsi, double xi) {
   if (y < 0.0 || !std::isfinite(y) || !std::isfinite(lpsi) || !std::isfinite(xi))
     return true;
   double z = y * std::exp(-lpsi);
-  return (xi < 0.0 && 1.0 + xi * z <= 0.0);
+  if (!(xi < 0.0)) return false;
+  double gap = egpd_cont_endpoint_gap(y, lpsi, xi);
+  return std::isnan(gap) ? (1.0 + xi * z <= 0.0) : !(gap > 0.0);
 }
 
 // Carrier 5 (truncated normal) normaliser Phi(sqrt(kappa)) - 1/2. As kappa -> 0
@@ -170,6 +184,13 @@ static inline double egpd_cont_nll(double y, const std::vector<double>& t, int m
   }
   double A = z * r_over_z;
   double logA = std::log(y) - t[0] + std::log(r_over_z);
+  {
+    double gap = egpd_cont_endpoint_gap(y, t[0], xi);
+    if (!std::isnan(gap)) {
+      A = std::log(gap) / xi;
+      logA = std::log(A);
+    }
+  }
   double logH = (A < 0.1)
     ? (logA + std::log(egpd_expm1_over_z(-A)))
     : (A > 0.6931471805599453 ? std::log1p(-std::exp(-A)) : std::log(-std::expm1(-A)));
@@ -551,15 +572,26 @@ inline egpd_ad::Jet<N> egpd_cont_nll_jet(double y, const egpd_ad::Jet<N>* p, int
   J z = y * jexp(-p[0]);
   J v = p[1] * z;
   J r;                                   // log1p(v)/v, analytic through xi = 0
-  if (std::abs(v.v) < 0.1) {
-    r = J(1.0 / 21.0);
-    for (int k = 19; k >= 0; --k)
-      r = J((k % 2 ? -1.0 : 1.0) / (k + 1.0)) + v * r;
+  J A, logA;
+  double gap0 = egpd_cont_endpoint_gap(y, p[0].v, p[1].v);
+  if (!std::isnan(gap0)) {
+    // Next to the xi < 0 endpoint: chain derivatives of 1 + xi*z, value from
+    // the fused residual (as in the DEGPD gpd_point).
+    J gap = 1.0 + v;
+    gap.v = gap0;
+    A = jlog(gap) / p[1];
+    logA = jlog(A);
   } else {
-    r = jlog1p(v) / v;
+    if (std::abs(v.v) < 0.1) {
+      r = J(1.0 / 21.0);
+      for (int k = 19; k >= 0; --k)
+        r = J((k % 2 ? -1.0 : 1.0) / (k + 1.0)) + v * r;
+    } else {
+      r = jlog1p(v) / v;
+    }
+    A = z * r;                           // -log(1 - H(y))
+    logA = J(std::log(y)) - p[0] + jlog(r);
   }
-  J A = z * r;                           // -log(1 - H(y))
-  J logA = J(std::log(y)) - p[0] + jlog(r);
   J logH = (A.v < 0.1) ? (logA + jlog(expm1_over_z(-A))) : log1mexp(-A);
   J logg;
   if (model == 1) {

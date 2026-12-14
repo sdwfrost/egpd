@@ -4,12 +4,49 @@
 
 ### Model fitting (`egpd()`)
 
+* The smoothing-parameter search no longer reports convergence when it never
+  left its start. If no step along the REML gradient lowers the criterion
+  (typically `sp` exactly 1, the default start), the analytic gradient is
+  retried with finite differences, and a search that still makes no progress
+  has convergence code 3. Previously such fits were code 0 and could be
+  selected by `restarts`.
+* Identity-link DEGPD fits (`degpd.args$link = "identity"`) whose support
+  endpoint `sigma/|xi|` is pinned at an observed count, or whose shape is at
+  or below -1, are flagged as non-regular in the new `nonregular` component,
+  `convergence.report`, `print()` and `summary()`, with a warning of class
+  `"egpd_nonregular"`. The likelihood has a kink there, so `negREML`,
+  standard errors and Wald intervals are invalid, and `confint(method =
+  "wald")` returns `NA`. `restarts` prefers any regular converged fit, and
+  warns when every start is non-regular. If no start converges, the default
+  start is returned without being refitted.
+* `Vc` is no longer loaded with a large diagonal ridge when the penalised
+  Hessian is indefinite. That ridge added 101.01 (or 1010101) to every
+  variance, giving the same Wald half-width of 19.70 (or 1970) on unrelated
+  data. Only a rounding-level ridge is added now; otherwise `Vc` is left
+  indefinite, and directions without positive variance get `NA` intervals.
+* For an identity-link DEGPD, supplied `inits` that place a count at or
+  beyond the support endpoint now give an error naming the row, the count
+  and the endpoint.
+
 * Penalised generalized Waring fits retry an iteration-limited profile
   coefficient search at the same smoothing parameters. A gradient-based
   search supplies a new start; the original convergence check must still
   pass. With automatic restarts, a marginal prefit stuck at a shape bound
   is compared with its original interior start at the same penalty before
   selecting the smoothness of the full model.
+
+* Default penalised generalized Waring fits no longer report convergence on a
+  negative-binomial plateau (rho at the 1e15 clamp, or k and rho both
+  diverging) when a fit with a lower REML criterion exists. The marginal
+  prefit could send the first profile fit over the rho clamp, where the
+  score is zero, and every later fit stayed there (a Lyme district panel:
+  negREML 3233.85 at rho = 1e15 against 3229.12 at rho = 16.05). The
+  prefit is now screened against the raw start and six (k, rho) starts at
+  the initial penalty, and a smoothing search that ends on a shape plateau
+  is rerun from the best start at its smoothing parameters, kept only if
+  both the REML criterion and the log-likelihood improve. Over 28
+  climate-panel fits the median time rose about 1.2-fold (at most 2.3-fold);
+  `restarts = FALSE` or explicit `inits` skip this.
 
 * Native identity-link DEGPD fits retain the probability in a bounded last
   cell even if the continuous endpoint rounds to an integer. Refit affected
@@ -178,6 +215,19 @@
 
 ### Analytic derivatives (C++)
 
+* The native continuous EGPD objective and its exact-derivative fallback
+  form `1 + xi*y/sigma` from a fused residual next to a negative-shape
+  endpoint, as the DEGPD kernels and the R functions already did. At a
+  relative gap of 1e-12 the log-likelihood was off by up to 2e-5
+  (relative); it now agrees with 512-bit references to 2e-14.
+* Native zero-inflated DEGPD objectives keep the inflation mass of a zero
+  count whose DEGPD probability underflows (for example `kappa = 1e20`):
+  the row is `-log(pi)` rather than the `1e20` rejection value.
+* Native DEGPD mixture-carrier (model 2) scores and Hessians keep their
+  accuracy far in the tail. The carrier-parameter derivatives were off by
+  up to 2e-2 (relative) where log S(y) reached -1e13, and the lower-tail
+  log CDF now factors out `kappa1 * log(u)` before weighting the second
+  component.
 * Bell and zero-inflated Bell fits compute curvature directly on the link
   scale. An offset of -400 on one row no longer makes an otherwise estimable
   fit fail with a nonfinite Hessian.
@@ -229,6 +279,13 @@
   log kappa below about -355.
 
 ### EGPD distribution functions
+
+* `ddiscegpd()`, `pdiscegpd()` and `pegpd()` with `type = 5` (`dDEGPD4()`,
+  `pDEGPD4()`) take `log G4` from the direct survivor wherever `G4 > 1/2`.
+  `kappa / 2` multiplies this logarithm. For large `kappa` (1e9 and above)
+  the lower-tail log CDF was previously `-Inf` or off by up to 1e-4
+  (relative), and log masses were wrong accordingly. A 512-bit oracle sweep
+  of `d/p/q` for all six carriers is in `test-numerics-oracle-r13.R`.
 
 * `dcomppareto()` preserves finite tail densities when the sum of the
   observation and splice point overflows, or when the conditional tail

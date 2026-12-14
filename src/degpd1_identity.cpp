@@ -127,6 +127,13 @@ Jet<N> carrier_logsf(int m, const GpdPoint<N>& pt, const Jet<N>* p) {
     } else {
       lq = -jlog1p(jexp(p[4])); lp = lq+p[4];
     }
+    // Both components in the k*s regime of log_power_sf_from_pair (k2 > k1):
+    // factor e out of the mixture. Adding e (as large as -1e12) to each term
+    // before the log-sum-exp lost ~|e|*eps in their difference, and with it the
+    // mixture-weight derivatives (relative errors up to 2e-2 at e = -1e13).
+    if (pt.e.v < -36.0 && pt.e.v + std::log(std::max(1.0, k2.v)) < -36.0 &&
+        k1.v >= std::numeric_limits<double>::min())
+      return pt.e + logadd(lp + p[2], lq + logadd(p[2], p[3]));
     return logadd(lp + log_power_sf_from_pair(pt.e, pt.lh, k1, p[2]),
                   lq + log_power_sf_from_pair(pt.e, pt.lh, k2, logadd(p[2], p[3])));
   }
@@ -141,14 +148,17 @@ Jet<N> carrier_logcdf(int m, const GpdPoint<N>& pt, const Jet<N>* p) {
   if (pt.e.v == R_NegInf) return Jet<N>(0.0);
   if (m == 1) return jexp(p[2]) * pt.lh;
   if (m == 2) {
-    Jet<N> k1 = jexp(p[2]), k2 = k1 + jexp(p[3]);
+    Jet<N> k1 = jexp(p[2]);
     Jet<N> lp, lq;
     if (p[4].v >= 0.0) {
       lp = -jlog1p(jexp(-p[4])); lq = lp-p[4];
     } else {
       lq = -jlog1p(jexp(p[4])); lp = lq+p[4];
     }
-    return logadd(lp + k1 * pt.lh, lq + k2 * pt.lh);
+    // log(p u^k1 + q u^k2) = k1 log u + log(p + q u^(k2 - k1)): the weight of the
+    // second component then does not depend on the difference of two products
+    // k * log u, which loses ~k1 |log u| eps when k1 is large.
+    return k1 * pt.lh + logadd(lp, lq + jexp(p[3]) * pt.lh);
   }
   Jet<N> f3 = carrier3_logcdf(pt, p[2]);
   if (m == 3) return f3;
@@ -513,7 +523,11 @@ arma::mat zidegpd_loglink_eval(const Rcpp::List& pars, const std::vector<arma::m
       z = cell<NPAR>(y[r], eta_id, m);
       L = z.v;
     }
-    if (L >= 1e19 || !R_finite(L)) {
+    // A zero count with P(0) below exp(-1e19) (e.g. kappa = 1e20) still has the
+    // zero-inflation mass pi: the cell sentinel only stands for that underflow,
+    // so the row is -log(pi) rather than rejected (it was 1e20 at any pi).
+    bool p0_under = y[r] == 0.0 && !std::isnan(L) && L >= 1e19;
+    if (!p0_under && (L >= 1e19 || !R_finite(L))) {
       out(r, 0) = 1e20;
       continue;
     }
@@ -524,6 +538,18 @@ arma::mat zidegpd_loglink_eval(const Rcpp::List& pars, const std::vector<arma::m
     } else {
       lompi = -std::log1p(std::exp(lp_eta));
       lpi = lp_eta + lompi;
+    }
+    if (p0_under) {
+      // P(0) = 0 in double: weights w1 = 1, w2 = 0, so only the logit of pi moves.
+      out(r, 0) = -lpi;
+      if (!value_only) {
+        out(r, d + 1) = -std::exp(lompi);
+        int c = n + 1;
+        for (int i = 0; i < n; ++i)
+          for (int j = i; j < n; ++j)
+            out(r, c++) = (i == d && j == d) ? std::exp(lpi + lompi) : 0.0;
+      }
+      continue;
     }
     // y = 0: log(pi + (1 - pi) P(0)). A log-sum-exp (with log1p) is accurate
     // while the probability is below 1/2; above it, evaluate the complement

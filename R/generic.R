@@ -30,6 +30,30 @@ attr(A, "chol") <- cholA
 return(A)
 }
 
+## .perturb() for a covariance matrix that should be positive semi-definite: the same
+## diagonal loading, but only while the total ridge stays at rounding level, `rel` times
+## the largest diagonal element. A matrix that needs more is genuinely indefinite and is
+## returned unchanged, with attribute "indefinite" TRUE.
+.perturb_bounded <- function(A, rel = 1e-8) {
+cap <- rel * max(abs(diag(A)))
+eps <- 1e-16
+added <- 0
+B <- A
+cholB <- suppressWarnings(chol(B, pivot=TRUE))
+while(attr(cholB, "rank") < nrow(B)) {
+if (!is.finite(cap) || added + eps > cap) {
+  attr(A, "indefinite") <- TRUE
+  return(A)
+}
+diag(B) <- diag(B) + eps
+added <- added + eps
+cholB <- suppressWarnings(chol(B, pivot=TRUE))
+eps <- 1e2 * eps
+}
+attr(B, "chol") <- cholB
+B
+}
+
 .solve_egpd <- function(H) {
 H2 <- .precondition(H)
 H2 <- .perturb(H2)

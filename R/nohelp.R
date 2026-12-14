@@ -767,7 +767,9 @@ fit
     cat(paste(report, collapse="\n"))
 }
 
-.BFGS <- function(pars, fn, gfn, ..., control, trace=0) {
+## `polish`: the search starts from the result of a converged search (re-run with more
+## accurate objective values), so ending where it started is no failure.
+.BFGS <- function(pars, fn, gfn, ..., control, trace=0, polish=FALSE) {
 
 steptol <- control$steptol
 itlim <- control$itlim
@@ -783,6 +785,9 @@ if (isTRUE(attr(f0, "inner.convergence") != 0L))
        attr(f0, "inner.report"), call.=FALSE)
 g1 <- NULL
 I <- iH <- H <- diag(length(pars))
+## whether any step was accepted: a search that never left its start cannot report
+## convergence on a step tolerance (see below)
+moved <- FALSE
 
 while (okay) {
 if (it > 1) g0 <- g
@@ -845,6 +850,7 @@ f0 <- f1
 pars <- theta1
 g <- g1
 ls <- FALSE
+moved <- TRUE
 if (-d < fntol) report <- "function tolerance reached"
 } else {
 alpha <- .5 * alpha
@@ -864,6 +870,23 @@ it <- it + 1
 }
 }
 convergence <- as.integer(identical(report, "iteration limit reached"))
+## A line search that fails at the very first point -- no step along the gradient, at
+## any length down to the step tolerance, lowers the criterion although the gradient
+## is far from the tolerance -- is no convergence: the gradient does not describe the
+## criterion there (e.g. the coefficient fit behind it sits on a kink of the
+## likelihood, where the implicit-function derivatives that the analytic REML gradient
+## uses do not exist), and the returned smoothing parameters are just the start. It
+## used to be reported as converged (code 0, "step tolerance reached") with sp at
+## exp(rho0), typically exactly 1.
+noprogress <- !polish && !moved && identical(report, "step tolerance reached") &&
+  isTRUE(mean(abs(g)) >= gradtol)
+if (noprogress) {
+  convergence <- 3L
+  report <- sprintf(paste0("the outer search made no progress from its start: no step along ",
+                           "the REML gradient (mean |gradient| %.3g) lowered the criterion, so ",
+                           "the gradient does not describe the criterion there and the ",
+                           "smoothing parameters are those of the start"), mean(abs(g)))
+}
 if (.egpd_invalid_objective(f0)) {
   convergence <- 2L
   report <- "objective not finite at the returned parameters"
@@ -877,6 +900,7 @@ out$gradient <- g
 out$convergence <- convergence
 out$report <- report
 out$iterations <- it
+out$noprogress <- noprogress
 if (!is.null(attr(pars, "beta"))) out$beta <- attr(pars, "beta")
 out
 }

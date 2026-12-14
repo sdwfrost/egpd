@@ -253,11 +253,19 @@
 #'   \code{fixed} are fitted once, and every start fits the same data, including the
 #'   same \code{maxdata} and \code{maxspline} subsamples.
 #'
-#'   For a penalised \code{"gwaring"} model without a sandwich adjustment, if
-#'   the marginal prefit leaves a free shape clamped on every row, compare it
-#'   with the interior start before the prefit. Compare penalised likelihoods
-#'   at identical initial smoothing parameters; keep the original start on a
-#'   tie. A genuine negative-binomial limit can still win.
+#'   For a penalised \code{"gwaring"} model without a sandwich adjustment,
+#'   the marginal (intercept-only) prefit is compared with the raw default
+#'   start (\eqn{k = 1}, \eqn{\rho = 2.5}) and six shape starts
+#'   (\eqn{k \in \{1, 10\}}, \eqn{\rho \in \{3, 10, 30\}}) by the penalised
+#'   likelihood each reaches at the initial smoothing parameters; the prefit
+#'   is kept unless another start improves on it by more than 0.01. If the
+#'   smoothing search then ends with \eqn{k} or \eqn{\rho} on a plateau of its
+#'   log link (\eqn{|\eta| > 9}, e.g. the negative-binomial limit
+#'   \eqn{\rho \to \infty}, where the score in \eqn{\log\rho} vanishes), the
+#'   same starts are screened again at the returned smoothing parameters and
+#'   the search is rerun from the best of them; the rerun is kept only if both
+#'   its REML criterion and its log-likelihood improve by more than 0.01
+#'   (at most twice). A genuine negative-binomial limit can still win.
 #'
 #'   Model 2 (EGPD, DEGPD and ZIDEGPD) also tries up to three starts that place
 #'   the two components at different response quantiles. It screens trial scales,
@@ -392,6 +400,26 @@
 #'   \code{print()} notes it. \code{plateau} is assessed for the families
 #'   \code{"egpd"}, \code{"degpd"}, \code{"zidegpd"}, \code{"ztdegpd"},
 #'   \code{"gwaring"} and \code{"ztgwaring"}, and is \code{NA} for the others.
+#'
+#'   \code{nonregular} is \code{NULL}, except for a DEGPD fit with the identity shape
+#'   link (\code{degpd.args$link = "identity"}, families \code{"degpd"} and
+#'   \code{"ztdegpd"}) in the non-regular corner of the bounded-tail case: a negative
+#'   shape gives each row's support a finite upper endpoint \eqn{\sigma/|\xi|}, and a
+#'   count's cell probability \eqn{F(y+1) - F(y)} is largest, with a kink, where that
+#'   endpoint reaches \eqn{y + 1}. With the scale free to follow the data the fit can
+#'   pin the endpoints of rows at their own counts and drive \eqn{\xi}{xi} to about -1
+#'   or below; the likelihood is then not differentiable at the estimates, so
+#'   \code{negREML} (a Laplace approximation), the smoothing-parameter selection, the
+#'   Hessian behind \code{Vp} and \code{Vc} and Wald intervals are not valid, and the
+#'   fit is no evidence of a bounded tail. It is flagged when some row's fitted endpoint
+#'   is at most 0.01 above \eqn{y + 1} (or inside the count's cell), or when the fitted
+#'   shape is at or below \eqn{-0.99}: \code{nonregular} is then a list with the
+#'   \code{reasons}, the pinned \code{rows}, the smallest \code{endpoint.gap}
+#'   (endpoint minus count), the range of the fitted \code{shape} and a
+#'   \code{message}. The fit warns (class \code{"egpd_nonregular"}), the reason is
+#'   appended to \code{convergence.report}, \code{print()} and \code{summary()} add a
+#'   note, \code{confint(method = "wald")} returns \code{NA}, and \code{restarts}
+#'   prefers any regular converged fit.
 #'
 #'   \code{hessian.rank} is \code{c(rank, npar)}: the numerical rank of the Hessian
 #'   behind \code{Vp} and \code{Vc} (that of the negative log-likelihood -- the adjusted
@@ -628,9 +656,27 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
         }
       }
     }
+    ## A converged fit in the non-regular corner of the DEGPD bounded-tail case
+    ## (.degpd_nonregular: a support endpoint pinned by the data, or xi <= -1) is not a
+    ## trustworthy solution: its negREML is no valid Laplace approximation, and its outer
+    ## search ran on gradients that do not exist there. So the regular converged fits are
+    ## compared first (by negREML, .pick_start), and a non-regular one is returned only
+    ## when no start reached a regular fit -- flagged, with a warning saying so. (On
+    ## 10_lyme_national M2_DLM the default start converged at xi = -1.002 with every
+    ## endpoint pinned, negREML 1670.0, while the other starts reached the regular
+    ## xi = -0.224, negREML 1054.0; on 06_lassa_national M3_DLNM the only "converged"
+    ## start had never left sp = 1.)
+    nonreg <- function(k) !is.null(cand[[k]]$nonregular)
     if (length(keep)) {
-      best <- best_of(keep)
+      reg <- keep[!vapply(keep, nonreg, logical(1))]
+      best <- best_of(if (length(reg)) reg else keep)
       for (w in cand_warns[[best]]) warning(w)
+      if (!length(reg))
+        warning(sprintf(paste0("restarts: none of the %d starts reached a regular fit (%d ",
+                               "converged, all in the non-regular corner of the bounded-tail ",
+                               "case; see `nonregular`): the returned fit is the best of those by ",
+                               "log-likelihood and should not be interpreted"),
+                        length(cand), length(keep)), call. = FALSE)
       return(cand[[best]])
     }
     ## Never degrade quietly: a silent fall-through to one start is the failure mode
@@ -645,6 +691,12 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
             else "no restart converged",
             "; continuing from a single start", if (!is.null(err)) paste0(" (", err, ")"),
             call. = FALSE)
+    ## That single start is the default one, already fitted as the first candidate:
+    ## return it (with its own warnings) rather than fit it again.
+    if (!is.null(cand[[1L]])) {
+      for (w in cand_warns[[1L]]) warning(w)
+      return(cand[[1L]])
+    }
     .rng_restore(rng0)
   }
 }
@@ -851,10 +903,21 @@ if (!is.null(sp) || nsp == 0L) {
 
 lik.data$S <- .makeS(S.data, exp(rho0))
 
-## perform outer iteration
-if (isTRUE(restarts) && !is.null(attr(beta, "waring.start")))
+## perform outer iteration. A default-start generalized Waring fit screens shape starts
+## first, and restarts if the search ends on a shape plateau (.gwaring_escape).
+waring.starts <- isTRUE(restarts) && !is.null(attr(beta, "waring.start"))
+if (waring.starts) {
   beta <- .gwaring_profile_start(beta, family.info$lik.fns, lik.data, trace)
-fit.reml <- .outer(rho0, beta, family.info$lik.fns, lik.data, S.data, control, correctV, lik.data$outer, trace)
+  run <- .gwaring_escape(
+    .gwaring_collect(.outer(rho0, beta, family.info$lik.fns, lik.data, S.data, control,
+                            correctV, lik.data$outer, trace)),
+    attr(beta, "waring.start"), family.info$lik.fns, lik.data, S.data, control, correctV,
+    lik.data$outer, trace)
+  for (w in run$warnings) warning(w)
+  fit.reml <- run$value
+} else {
+  fit.reml <- .outer(rho0, beta, family.info$lik.fns, lik.data, S.data, control, correctV, lik.data$outer, trace)
+}
 
 sp <- exp(fit.reml$par)
 lik.data$S <- .makeS(S.data, sp)
@@ -1004,10 +1067,13 @@ return(gams)
 ## Not if the criterion is missing; if a linear predictor other than the scale's (and
 ## other than one held by `fixed`) has reached a boundary of its link, |eta| > `bound`
 ## (as for .restart_reason); if a bounded DEGPD shape sits on a plateau of its link
-## (.shape_plateau); or if the penalised Hessian at the coefficients is not numerically
+## (.shape_plateau); if it is a non-regular DEGPD fit (.degpd_nonregular, component
+## `nonregular`); or if the penalised Hessian at the coefficients is not numerically
 ## positive definite (the test of .VpVc()).
 .reml_regular <- function(fit, bound = 9) {
   if (.egpd_invalid_objective(fit$negREML))
+    return(FALSE)
+  if (!is.null(fit$nonregular))
     return(FALSE)
   X <- fit$likdata$X
   for (i in seq_len(fit$ngam)[-1L])
@@ -1023,6 +1089,69 @@ return(gams)
   inert <- which(rowSums(abs(H)) == 0 & colSums(abs(H)) == 0)
   if (length(inert)) diag(H)[inert] <- 1
   !inherits(try(chol(H), silent = TRUE), "try-error")
+}
+
+## The non-regular corner of a DEGPD fit with the identity shape link (xi < 0, a
+## finite upper endpoint e = sigma / |xi| of the support of the continuous GPD behind
+## each row), or NULL for a regular fit. The cell probability of a count y,
+## F(y + 1) - F(y), is a smooth function of the parameters except where e crosses
+## y + 1: below it F(y + 1) = 1 and the cell is the top one of the support. That
+## probability is largest, with a kink, at e = y + 1, so with the scale free to follow
+## the data (smooths and covariates on log sigma) the fit pins the endpoints of rows at
+## their own counts, xi is pushed to about -1 or below, and the fit sits on the kinks.
+## There the likelihood is not differentiable: the Hessian is indefinite, the Laplace
+## approximation behind negREML and the implicit derivatives behind its gradient do not
+## exist, the outer search stalls, and Wald intervals mean nothing (the classical
+## non-regular bounded-tail case: the endpoint is estimated from the largest counts at a
+## faster rate, and for xi <= -1 the GPD density does not decrease towards it). Flagged:
+## - rows whose fitted endpoint is within `gap.tol` above the top of their count's cell,
+##   e <= y + 1 + gap.tol (including e inside the cell: the count is then the largest
+##   value its fitted distribution can take);
+## - a fitted shape at or below -1 + `xi.tol`.
+## Regular fits on the fixture arms have their nearest endpoints 0.68 or more above the
+## cell (12_lyme_district M3_DLNM: e - y = 1.685 at xi = -0.075); the pinned rows of the
+## xi ~ -1 fits are within 4e-4 of it or inside it.
+.degpd_nonregular <- function(fit, gap.tol = 0.01, xi.tol = 0.01) {
+  if (!isTRUE(fit$likfns$identity.xi) || !(as.vector(fit$family) %in% c("degpd", "ztdegpd")))
+    return(NULL)
+  if (!identical(names(fit)[1:2], c("logscale", "shape")))
+    return(NULL)
+  ## with both the scale and the shape held by `fixed` the endpoint is not estimated,
+  ## and the likelihood of what is (e.g. kappa) is smooth
+  X <- fit$likdata$X
+  if (all(vapply(X[1:2], function(x) !ncol(x) || .is_pinned_block(x), logical(1))))
+    return(NULL)
+  y <- fit$likdata$y[, 1]
+  ls <- fit[[1L]]$fitted
+  xi <- fit[[2L]]$fitted
+  if (length(ls) != length(y) || length(xi) != length(y))
+    return(NULL)
+  neg <- which(is.finite(xi) & is.finite(ls) & is.finite(y) & xi < 0)
+  if (!length(neg))
+    return(NULL)
+  e <- exp(ls[neg]) / -xi[neg]
+  gap <- e - y[neg] - 1
+  pinned <- neg[gap <= gap.tol]
+  low <- xi[neg] <= -1 + xi.tol
+  if (!length(pinned) && !any(low))
+    return(NULL)
+  j <- which.min(gap)
+  reasons <- c(
+    if (length(pinned))
+      sprintf(paste0("the fitted upper endpoint sigma/|xi| of the support is at (within %g ",
+                     "of) the top of the observed count's cell in %d row(s) (closest: row %d, ",
+                     "count %g, endpoint %.6g)"),
+              gap.tol, length(pinned), neg[j], y[neg[j]], e[j]),
+    if (any(low))
+      sprintf("the fitted shape (min xi = %.4g) is at or below -1 (within %g)",
+              min(xi[neg]), xi.tol))
+  list(reasons = reasons, rows = pinned, endpoint.gap = min(gap) + 1,
+       shape = range(xi[neg]),
+       message = paste0("non-regular DEGPD fit: ", paste(reasons, collapse = "; and "),
+                        ". The likelihood is not differentiable there (the support endpoint ",
+                        "is pinned by the data), so negREML, the smoothing-parameter selection, ",
+                        "the Hessian behind standard errors and Wald intervals are not valid, and ",
+                        "the fit is no evidence of a bounded tail"))
 }
 
 ## The random-number state that each restart starts from, so that every start draws
@@ -1289,6 +1418,7 @@ out <- list()
 out[[1]] <- .parametric.summary.egpd(object)
 out[[2]] <- .smooth.summary.egpd(object)
 out$hessian.rank <- object$hessian.rank
+out$nonregular <- object$nonregular
 class(out) <- "summary.egpd"
 out
 }
@@ -1320,14 +1450,21 @@ print(tab[[i]])
 }
 note <- .hessian_note(x$hessian.rank)
 if (!is.null(note)) cat("\n", note, "\n", sep = "")
+if (!is.null(x$nonregular)) cat("\n", .nonregular_note(x$nonregular), "\n", sep = "")
 invisible(x)
 }
+
+## The note print() and summary() add for a non-regular fit (`nonregular`).
+.nonregular_note <- function(nr)
+  paste0("Note: ", nr$message, ". Standard errors and tests above are not valid; ",
+         "confint() gives NA (see `nonregular`).")
 
 #' Print a fitted \code{egpd} object
 #'
 #' Prints the formulae of the fit, a note if a linear predictor sits on a plateau
-#' of its link (component \code{plateau}, see \code{\link{egpd}}), and a note if the
-#' Hessian behind the standard errors is singular (component \code{hessian.rank}).
+#' of its link (component \code{plateau}, see \code{\link{egpd}}), a note if the
+#' Hessian behind the standard errors is singular (component \code{hessian.rank}), and
+#' a note if a DEGPD fit is non-regular (component \code{nonregular}).
 #'
 #' @param x a fitted \code{egpd} object
 #' @param ... not used
@@ -1346,6 +1483,7 @@ if (isTRUE(any(x$plateau)))
       ".\n", sep = "")
 note <- .hessian_note(x$hessian.rank)
 if (!is.null(note)) cat(note, "\n", sep = "")
+if (!is.null(x$nonregular)) cat(.nonregular_note(x$nonregular), "\n", sep = "")
 invisible(x)
 }
 
