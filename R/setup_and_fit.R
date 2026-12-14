@@ -809,9 +809,11 @@ list(lik.data=lik.data, gotsmooth=gotsmooth, data=data, gams=gams, sandwich=lik.
 ## (the default log xi = 0.05, i.e. xi = 1.05, became xi = 0.199 for xi.max = 0.2),
 ## on the plateau where the likelihood no longer depends on eta: Newton's steps there
 ## are erratic and the gradient criterion holds wherever they stop.
-.shape_eta <- function(xi, identity = FALSE, xi.max = Inf, cap = 0.5) {
+.shape_eta <- function(xi, identity = FALSE, xi.max = Inf, cap = 0.5, xi.min = 0) {
   if (identity)
     return(xi)
+  if (!is.null(xi.min) && xi.min != 0)       # xi = xi.min + exp(eta); keep starts inside
+    return(log(pmax(xi - xi.min, 1e-3)))
   if (is.null(xi.max) || !is.finite(xi.max))
     return(log(xi))
   xi <- pmin(xi, cap * xi.max)
@@ -1055,7 +1057,9 @@ if (is.null(inits)) {
     ## non-finite" before the optimiser can take a step. Seed the same xi under both,
     ## and under the bounded link (xi.max) map it inside the cap (.shape_eta).
     xm <- if (is.null(likdata$xi.max)) Inf else likdata$xi.max
+    xmin <- if (is.null(likfns$xi.min)) 0 else likfns$xi.min
     xi0 <- if (isTRUE(likfns$identity.xi)) exp(.05) else
+      if (xmin != 0) .shape_eta(exp(.05), xi.min = xmin) else
       if (is.finite(xm)) .shape_eta(exp(.05), xi.max = xm) else .05
     inits[1:2] <- c(log(mean(likdata$y[,1])), xi0)
     if (attr(family, "type") == 6)
@@ -1195,6 +1199,13 @@ if (is.null(inits)) {
     if (length(eta)) beta0[eta] <- .start_coefficients(inits, likdata0)[eta]
   }
 }
+## A package-internal warm start (egpd()'s staged DEGPD restart) supplies every
+## coefficient, not one intercept per parameter: use it as it is.
+full.coef <- isTRUE(attr(inits, "egpd.full.coef")) &&
+  length(inits) == sum(vapply(likdata$X, ncol, 1L))
+if (full.coef) {
+  beta0 <- as.numeric(inits)
+} else
 beta0 <- unlist(lapply(seq_len(npar), function(i) {
   nci <- ncol(likdata$X[[i]])
   ## a 0-column (offset-only) block contributes no coefficients; a pinned block's
@@ -1216,7 +1227,9 @@ if (inits.supplied)
   .check_count_box(beta0, likdata, family, supplied = TRUE)
 if (.egpd_invalid_objective(.nllh.nopen(beta0, likdata, likfns)))
   stop(if (inits.supplied)
-         "the supplied `inits` give a non-finite log-likelihood on these data; supply other starting values"
+         paste0("the supplied `inits` give a non-finite log-likelihood on these data",
+                .support_violation(beta0, likdata, likfns, family),
+                "; supply other starting values")
        else
          sprintf(paste0("the default starting values for family '%s' give a non-finite ",
                         "log-likelihood on these data; supply `inits`"), family),
@@ -1317,6 +1330,38 @@ if (!inits.supplied && family == "gwaring" && !likdata$sandwich)
 beta0
 }
 
+## Why coefficients put a count outside the support of a DEGPD with the identity shape
+## link, as a clause for an error message, or "" (not that family, or no such count). A
+## negative xi gives row i the upper endpoint sigma_i / |xi_i|, and a count at or beyond
+## it has probability zero: a start there has a log-likelihood of -Inf, from which no
+## search can move.
+.support_violation <- function(beta, likdata, likfns, family) {
+  if (!isTRUE(likfns$identity.xi) || !(as.vector(family) %in% c("degpd", "ztdegpd")) ||
+      length(likdata$X) < 2L)
+    return("")
+  eta <- function(k) {
+    v <- as.vector(likdata$X[[k]] %*% beta[likdata$idpars == k])
+    if (isTRUE(likdata$duplicate == 1)) v <- v[likdata$dupid + 1L]
+    if (length(likdata$offsets[[k]])) v <- v + likdata$offsets[[k]]
+    v
+  }
+  out <- tryCatch({
+    y <- likdata$y[, 1]
+    xi <- eta(2L)
+    e <- exp(eta(1L)) / -xi
+    bad <- which(is.finite(xi) & xi < 0 & is.finite(y) & !(y < e))
+    if (!length(bad)) "" else {
+      i <- bad[which.max(y[bad] - e[bad])]
+      sprintf(paste0(": with the identity shape link, xi < 0 gives the support the finite upper ",
+                     "endpoint sigma/|xi|, and %d count(s) lie at or beyond it (e.g. row %d: count ",
+                     "%g, endpoint %.4g at sigma = %.4g, xi = %.4g); start from a shape closer to ",
+                     "0 or a larger scale"),
+              length(bad), i, y[i], e[i], e[i] * -xi[i], xi[i])
+    }
+  }, error = function(err) "")
+  out
+}
+
 ############ .guess ##########################
 
 .guess <- function(x, d, s) {
@@ -1384,17 +1429,37 @@ if (outer == "newton") {
     ## out of resolution before the gradient criterion is met -- typically on a flat
     ## REML plateau as a smoothing parameter grows -- finish from there with
     ## objective values as accurate as the differences.
+    ## A first search that made no progress (.BFGS, code 3) is retried the same way:
+    ## the noise of the cheaper objective values can be what stopped it.
     fit.reml <- .BFGS(rho0, .reml0, .reml1.fd, likfns=likfns, likdata=likdata, Sdata=Sdata, control=likdata$control$outer, trace=trace > 1)
     likdata_fd <- .tighten_inner(likdata, 1e-8)
-    if (fit.reml$convergence == 0L &&
+    if ((fit.reml$convergence == 0L || isTRUE(fit.reml$noprogress)) &&
         !identical(fit.reml$report, "gradient tolerance reached") &&
         !identical(likdata_fd$control$inner$gradtol, likdata$control$inner$gradtol)) {
       rho.mid <- fit.reml$par
       attr(rho.mid, "beta") <- fit.reml$beta
-      fit.reml <- .BFGS(rho.mid, .reml0, .reml1.fd, likfns=likfns, likdata=likdata_fd, Sdata=Sdata, control=likdata$control$outer, trace=trace > 1)
+      fit.reml <- .BFGS(rho.mid, .reml0, .reml1.fd, likfns=likfns, likdata=likdata_fd, Sdata=Sdata, control=likdata$control$outer, trace=trace > 1, polish=!isTRUE(fit.reml$noprogress))
     }
   } else {
     fit.reml <- .BFGS(rho0, .reml0, .reml1, likfns=likfns, likdata=likdata, Sdata=Sdata, control=likdata$control$outer, trace=trace > 1)
+    ## The analytic REML gradient differentiates the coefficient fit implicitly, which
+    ## assumes it is a smooth interior optimum. Where it is not (a coefficient fit
+    ## stopped on a kink of the likelihood, as at a DEGPD support endpoint pinned by an
+    ## observation) the gradient can point uphill, and the search never leaves its
+    ## start (.BFGS, code 3). Differences of the criterion itself do not rely on that
+    ## assumption: retry with them once, and keep that search if it made progress.
+    if (isTRUE(fit.reml$noprogress)) {
+      fd <- tryCatch(.BFGS(rho0, .reml0, .reml1.fd, likfns=likfns, likdata=likdata, Sdata=Sdata,
+                           control=likdata$control$outer, trace=trace > 1),
+                     error = function(e) NULL)
+      if (!is.null(fd) && !isTRUE(fd$noprogress) &&
+          !.egpd_invalid_objective(fd$objective) &&
+          as.numeric(fd$objective) < as.numeric(fit.reml$objective)) {
+        fd$report <- paste(paste(fd$report, collapse = " "),
+                           "(finite-difference REML gradient: the analytic one gave no descent)")
+        fit.reml <- fd
+      }
+    }
   }
   rho1 <- fit.reml$par
   attr(rho1, "beta") <- fit.reml$beta
@@ -1515,7 +1580,14 @@ if (is.null(Vrho) || !is.matrix(Vrho) || nrow(Vrho) != length(lsp)) {
   dbeta <- .d1beta(lsp, fitreml$beta, spSl, .Hdata(H))$d1
   Vbetarho <- tcrossprod(dbeta %*% Vrho, dbeta)
   VR <- matrix(0, nrow=likdata$nb, ncol=likdata$nb)
-  Vc <- .perturb(Vp + Vbetarho + VR)
+  ## .perturb() loads the diagonal (1e-16, 1e-14, ... cumulatively) until a pivoted
+  ## Cholesky succeeds. That repairs rounding, but where Vp is genuinely indefinite (H
+  ## not positive definite: a saddle, or a kink of the likelihood) it kept going to a
+  ## ridge of 101.01 or 1010101 on every coefficient's variance, and so produced the
+  ## same Wald half-width, 1.96 sqrt(101.01) = 19.70 (or 1970), on unrelated data
+  ## sets. Load at most a rounding-level ridge; otherwise leave Vc indefinite, so that
+  ## a direction without positive variance shows as one (confint() gives NA there).
+  Vc <- .perturb_bounded(Vp + Vbetarho + VR)
 }
 } else {
   Vrho <- 0
@@ -2004,6 +2076,23 @@ gams$ngam <- length(formula)
 gams$hessian.rank <- c(rank = VpVc$hessian$rank, npar = VpVc$hessian$npar)
 if (converged)
   .warn_singular_hessian(VpVc$hessian, gams, family)
+## A DEGPD fit in the non-regular corner of its bounded-tail case (.degpd_nonregular):
+## recorded in `nonregular`, in the convergence report, by print() and summary(), and
+## warned about, whatever the optimiser's code; confint() gives no Wald interval.
+gams$nonregular <- .degpd_nonregular(gams)
+if (!is.null(gams$nonregular)) {
+  gams$convergence.report <- paste0(gams$convergence.report,
+                                    if (nzchar(gams$convergence.report)) "; ",
+                                    "non-regular fit: ",
+                                    paste(gams$nonregular$reasons, collapse = "; and "))
+  warning(structure(class = c("egpd_nonregular", "warning", "condition"),
+                    list(message = paste0("egpd(): ", gams$nonregular$message, "."),
+                         call = NULL)))
+}
+## How near the support endpoints of a DEGPD fit come to the counts
+## (.degpd_endpoint_margin), for every shape link. Descriptive only, without a
+## warning: correctly specified bounded-tail fits have small margins too.
+gams$endpoint.margin <- .degpd_endpoint_margin(gams)
 class(gams) <- "egpd"
 return(gams)
 }
@@ -2068,7 +2157,8 @@ return(gams)
 ## the natural name all refer to the same parameter, and the value is always on the
 ## RESPONSE scale whichever spelling is used, so fixed = list(kappa = 1) and
 ## list(lkappa = 1) both mean "kappa = 1".
-.setup.fixed.egpd <- function(fixed, formula, data, nms, xi.max=Inf, ptab=NULL, unlink=NULL) {
+.setup.fixed.egpd <- function(fixed, formula, data, nms, xi.max=Inf, ptab=NULL, unlink=NULL,
+                              xi.min=0) {
   if (is.null(names(fixed)) || any(!nzchar(names(fixed))))
     stop("`fixed` must be a named list, e.g. fixed = list(kappa = 1)", call. = FALSE)
   if (is.null(nms))
@@ -2105,11 +2195,15 @@ return(gams)
       link <- ptab$links[i]
       if (link %in% c("logit", "probit", "cloglog") && (v <= 0 || v >= 1))
         stop(sprintf("fixed$%s must be strictly between zero and one", nm), call. = FALSE)
-      if (link == "log" && v <= 0)
+      shifted <- nms[i] == "lxi" && xi.min != 0
+      if (shifted && v <= xi.min)
+        stop(sprintf("fixed$%s must exceed degpd.args$xi.min = %g", nm, xi.min), call. = FALSE)
+      if (!shifted && link == "log" && v <= 0)
         stop(sprintf("fixed$%s must be positive (it is fitted on the log scale)", nm),
              call. = FALSE)
-      eta <- switch(link, log = log(v), logit = qlogis(v), probit = qnorm(v),
-                    cloglog = log(-log1p(-v)), identity = v)
+      eta <- if (shifted) log(v - xi.min) else
+        switch(link, log = log(v), logit = qlogis(v), probit = qnorm(v),
+               cloglog = log(-log1p(-v)), identity = v)
       if (nms[i] == "lxi" && is.finite(xi.max)) {
         if (v >= xi.max)
           stop("Fixed xi must be strictly below xi.max.", call.=FALSE)

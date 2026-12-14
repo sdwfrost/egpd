@@ -4,12 +4,90 @@
 
 ### Model fitting (`egpd()`)
 
+* With `restarts = TRUE` and the identity shape link, DEGPD fits also try
+  bounded-tail starts: `xi = -0.25`, with the scale
+  putting the support endpoint at 1.5 times the largest count. The
+  positive-shape starts could reach a negative shape only by crossing into
+  the non-regular corner `xi <= -1`. On the national malaria M0 climate
+  model all five starts ended there (best log-likelihood -1063.7), while
+  the new start reaches the regular `xi = -0.116` (log-likelihood -1057.2),
+  which restart selection prefers. Such fits take longer: three extra
+  starts.
+
+* `degpd.args$xi.min` bounds the DEGPD shape from below through the shifted
+  log link `xi = xi.min + exp(eta)` (the default log link is `xi.min = 0`).
+  With a negative bound, for example `xi.min = -0.5`, a fit can have a bounded
+  tail but cannot enter the non-regular corner `xi <= -1`, where a flexible
+  scale pins the support endpoint to the counts and the likelihood keeps
+  rising. All six carriers are available, evaluated by the identity-link
+  kernels with a chain rule. There are no analytic third derivatives, so
+  smoothing parameters use finite-difference REML derivatives. `predict()`,
+  `confint()` and `fixed` work on the natural `xi`. Combining it with
+  `link = "identity"` or a finite `xi.max` is an error. On OpenDengue weekly
+  series with a time-by-season interaction, the identity link went to
+  `xi = -1` for the Philippines (log-likelihood -4581.5, 5 df) and Cambodia.
+  With `xi.min = -0.5` both reach a regular fit on the bound (-4210.9 for the
+  Philippines, 56 df). A shape on the bound means the likelihood prefers a
+  lighter tail than the bound allows, and the Wald interval there collapses
+  to the bound.
+
+* With `restarts = TRUE`, a DEGPD fit with smooths whose shape can be
+  negative (identity link, or `xi.min < 0`) also tries a staged start: the
+  model is fitted with `xi` held at 0, and the shape is then freed from that
+  fit's coefficients and smoothing parameters. Internally, `inits` can now
+  carry a full coefficient vector. Every other start begins from intercepts
+  with all smoothing parameters at 1 and can run into `xi <= -1` before the
+  smoothness adapts. On OpenDengue weekly series (Yemen, Belize, Singapore,
+  Bolivia) the staged start reaches the regular optimum found by profiling
+  the shape: `xi` = -0.044, -0.16, -0.21 and 0.17. It about doubles DEGPD
+  fitting time. `options(egpd.degpd.staged = "auto")` runs it only when no
+  other start reached a regular fit, and `"never"` skips it; the default is
+  `"always"`, because under `"auto"` Belize and Bolivia keep regular fits 115
+  and 152 REML units worse.
+
+* The smoothing-parameter search no longer reports convergence when it never
+  left its start. If no step along the REML gradient lowers the criterion
+  (typically `sp` exactly 1, the default start), the analytic gradient is
+  retried with finite differences, and a search that still makes no progress
+  has convergence code 3. Previously such fits were code 0 and could be
+  selected by `restarts`.
+* Identity-link DEGPD fits (`degpd.args$link = "identity"`) whose support
+  endpoint `sigma/|xi|` is pinned at an observed count, or whose shape is at
+  or below -1, are flagged as non-regular in the new `nonregular` component,
+  `convergence.report`, `print()` and `summary()`, with a warning of class
+  `"egpd_nonregular"`. The likelihood has a kink there, so `negREML`,
+  standard errors and Wald intervals are invalid, and `confint(method =
+  "wald")` returns `NA`. `restarts` prefers any regular converged fit, and
+  warns when every start is non-regular. If no start converges, the default
+  start is returned without being refitted.
+* `Vc` is no longer loaded with a large diagonal ridge when the penalised
+  Hessian is indefinite. That ridge added 101.01 (or 1010101) to every
+  variance, giving the same Wald half-width of 19.70 (or 1970) on unrelated
+  data. Only a rounding-level ridge is added now; otherwise `Vc` is left
+  indefinite, and directions without positive variance get `NA` intervals.
+* For an identity-link DEGPD, supplied `inits` that place a count at or
+  beyond the support endpoint now give an error naming the row, the count
+  and the endpoint.
+
 * Penalised generalized Waring fits retry an iteration-limited profile
   coefficient search at the same smoothing parameters. A gradient-based
   search supplies a new start; the original convergence check must still
   pass. With automatic restarts, a marginal prefit stuck at a shape bound
   is compared with its original interior start at the same penalty before
   selecting the smoothness of the full model.
+
+* Default penalised generalized Waring fits no longer report convergence on a
+  negative-binomial plateau (rho at the 1e15 clamp, or k and rho both
+  diverging) when a fit with a lower REML criterion exists. The marginal
+  prefit could send the first profile fit over the rho clamp, where the
+  score is zero, and every later fit stayed there (a Lyme district panel:
+  negREML 3233.85 at rho = 1e15 against 3229.12 at rho = 16.05). The
+  prefit is now screened against the raw start and six (k, rho) starts at
+  the initial penalty, and a smoothing search that ends on a shape plateau
+  is rerun from the best start at its smoothing parameters, kept only if
+  both the REML criterion and the log-likelihood improve. Over 28
+  climate-panel fits the median time rose about 1.2-fold (at most 2.3-fold);
+  `restarts = FALSE` or explicit `inits` skip this.
 
 * Native identity-link DEGPD fits retain the probability in a bounded last
   cell even if the continuous endpoint rounds to an integer. Refit affected
@@ -178,6 +256,19 @@
 
 ### Analytic derivatives (C++)
 
+* The native continuous EGPD objective and its exact-derivative fallback
+  form `1 + xi*y/sigma` from a fused residual next to a negative-shape
+  endpoint, as the DEGPD kernels and the R functions already did. At a
+  relative gap of 1e-12 the log-likelihood was off by up to 2e-5
+  (relative); it now agrees with 512-bit references to 2e-14.
+* Native zero-inflated DEGPD objectives keep the inflation mass of a zero
+  count whose DEGPD probability underflows (for example `kappa = 1e20`):
+  the row is `-log(pi)` rather than the `1e20` rejection value.
+* Native DEGPD mixture-carrier (model 2) scores and Hessians keep their
+  accuracy far in the tail. The carrier-parameter derivatives were off by
+  up to 2e-2 (relative) where log S(y) reached -1e13, and the lower-tail
+  log CDF now factors out `kappa1 * log(u)` before weighting the second
+  component.
 * Bell and zero-inflated Bell fits compute curvature directly on the link
   scale. An offset of -400 on one row no longer makes an otherwise estimable
   fit fail with a nonfinite Hessian.
@@ -229,6 +320,13 @@
   log kappa below about -355.
 
 ### EGPD distribution functions
+
+* `ddiscegpd()`, `pdiscegpd()` and `pegpd()` with `type = 5` (`dDEGPD4()`,
+  `pDEGPD4()`) take `log G4` from the direct survivor wherever `G4 > 1/2`.
+  `kappa / 2` multiplies this logarithm. For large `kappa` (1e9 and above)
+  the lower-tail log CDF was previously `-Inf` or off by up to 1e-4
+  (relative), and log masses were wrong accordingly. A 512-bit oracle sweep
+  of `d/p/q` for all six carriers is in `test-numerics-oracle-r13.R`.
 
 * `dcomppareto()` preserves finite tail densities when the sum of the
   observation and splice point overflows, or when the conditional tail
@@ -1122,6 +1220,35 @@
 
 ## New features
 
+* `degpd_screen()` fits a DEGPD model with its shape held fixed (by default at
+  0, -0.25 and -0.5) and compares the fits. Before a free-shape fit it
+  reports `bounded`: a negative shape beats `xi = 0`, so the data favour a
+  bounded tail, the case in which free-shape fits fail. On 25 OpenDengue
+  weekly series this flagged all 14 series whose free fits were unstable,
+  and none of the 11 stable ones. Correctly specified simulated bounded tails
+  are flagged too, though, and fit accurately, so `bounded` means "check the
+  free fit", not "it failed". Given a free fit (`fit =`), the screen refits
+  with the shape held at the free estimate and reports the free fit as
+  unreliable when it is non-regular, when its shape is on a lower bound
+  `xi.min`, when a grid shape's REML criterion beats that refit's by more than
+  `tol.fit` (default 2; `beaten`: not at the optimum over the shape), or when
+  the refit's log-likelihood exceeds the free fit's by more than `tol.fit`
+  (`short`: not converged in the other parameters). Neither the free fit's own
+  criterion, which carries the shape's Laplace term (0.9 to 4.3 units), nor
+  its log-likelihood, which ignores differences in smoothing, compares fairly
+  with the grid. On 73 series (OpenDengue, the climate ladder, Project Tycho;
+  trend plus season) the checks flagged three, for `tol.fit` from 1 to 3: the
+  malaria M0 fit at `xi = -0.116` with no other warning (`short` by 36 units,
+  and beaten by `xi = -0.5`), and two dengue fits near `xi = -0.8` beaten by
+  `xi = -0.5` by about 4 units.
+* DEGPD fits (families `"degpd"`, `"ztdegpd"` and `"zidegpd"`, every shape
+  link) record `endpoint.margin`: the smallest relative distance
+  `1 + xi (y + 1) / sigma` between the counts and the fitted support endpoints
+  `sigma / |xi|`, with the row where it is attained. It is 0 at the
+  non-regular corner and at least 1 when no shape is negative. It is
+  descriptive and gives no warning. Simulated bounded tails with
+  `xi = -0.4` give margins of 0.02 to 0.06 with accurate fits, so a small
+  margin alone does not mean a bad REML fit.
 * Fits record `hessian.rank` (the rank of the Hessian behind the standard
   errors and the number of coefficients), and `print()`/`summary()` of `egpd`
   and `fit_hurdle()` fits add a one-line note when it is deficient.

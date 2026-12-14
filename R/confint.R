@@ -657,12 +657,14 @@ confint.egpd <- function(object, parm = NULL, level = 0.95, method = c("wald", "
     coefs <- object$coefficients[idx]
     V_mat <- if (isTRUE(marginal) && !is.null(object$Vc)) object$Vc else object$Vp
     vars <- diag(V_mat)[idx]
+    nonreg <- .warn_nonregular_interval(object)
 
     for (j in seq_along(idx)) {
       if (info[[j]]$pinned) {
         ci[j, ] <- finish(j, 0)
         next
       }
+      if (nonreg) next  # non-regular fit: no Wald interval (.warn_nonregular_interval)
       if (vars[j] <= 0) next  # non-positive variance: CI undefined
       ci[j, ] <- finish(j, coefs[j] + c(-1, 1) * z * sqrt(vars[j]))
     }
@@ -671,6 +673,12 @@ confint.egpd <- function(object, parm = NULL, level = 0.95, method = c("wald", "
   }
 
   # Profile method
+  if (!is.null(object$nonregular))
+    warning(structure(class = c("egpd_nonregular", "warning", "condition"), list(
+      message = paste0("confint(): the fit is non-regular (see `nonregular`): ",
+                       object$nonregular$message, "; the chi-squared calibration of ",
+                       "profile likelihood intervals does not hold either"),
+      call = NULL)))
   if (length(object$gotsmooth) > 0)
     stop("Profile likelihood CIs are only available for intercept-only models (no smooth terms)")
 
@@ -713,6 +721,23 @@ confint.egpd <- function(object, parm = NULL, level = 0.95, method = c("wald", "
   ci
 }
 
+## Wald intervals of a non-regular fit (component `nonregular`, .degpd_nonregular): the
+## likelihood is not differentiable at the estimates, so its Hessian -- indefinite there
+## -- gives no standard errors, and every interval that is not exact (a parameter held by
+## `fixed`) is NA. Warns (class "egpd_nonregular") and returns TRUE for such a fit. Its
+## intervals used to be whatever the indefinite covariance matrix gave after the ridge
+## .perturb() loaded onto it: [-20.70, 18.69] or [-1971, 1969] for the shape on unrelated
+## data sets, or implausibly narrow ones such as [-1.016, -0.985].
+.warn_nonregular_interval <- function(object) {
+  if (is.null(object$nonregular))
+    return(FALSE)
+  warning(structure(class = c("egpd_nonregular", "warning", "condition"), list(
+    message = paste0("confint(): no Wald intervals for a non-regular fit (see `nonregular`): ",
+                     object$nonregular$message, "; the intervals are NA"),
+    call = NULL)))
+  TRUE
+}
+
 ## Profiling refits the other coefficients at each point. A fit that reaches a deviance
 ## below -0.1 (a log-likelihood more than 0.05 above the fitted one, well beyond optimiser
 ## tolerance) shows that the fit is not the maximum, as MASS's profile.glm() reports
@@ -752,6 +777,7 @@ confint.egpd <- function(object, parm = NULL, level = 0.95, method = c("wald", "
   offs <- attr(X, "offsets")
   V.type <- if (isTRUE(marginal) && !is.null(object$Vc)) "Vc" else "Vp"
   z <- qnorm((1 - level) / 2, lower.tail = FALSE)
+  nonreg <- .warn_nonregular_interval(object)
   out <- lapply(sel, function(i) {
     Xi <- X[[i]]
     eta <- as.numeric(Xi %*% object[[i]]$coefficients)
@@ -765,7 +791,7 @@ confint.egpd <- function(object, parm = NULL, level = 0.95, method = c("wald", "
     ## that load on none, e.g. a pinned parameter (whose column is zero), are exact.
     loads <- Xi != 0
     undefined <- rowSums(loads[, !(diag(Vi) > 0), drop = FALSE]) > 0 |
-      (v <= 0 & rowSums(loads) > 0)
+      (v <= 0 & rowSums(loads) > 0) | (nonreg & rowSums(loads) > 0)
     se[which(undefined)] <- NA_real_
     width <- ifelse(se == 0, 0, z * se)
     ci <- .confint_orient(.confint_response(object, link_names[i], eta - width),

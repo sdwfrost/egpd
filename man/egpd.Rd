@@ -149,7 +149,18 @@ Must be a positive scalar; a finite cap cannot be combined with
 \code{link = "identity"}. Default and restart shape starts are placed inside
 the cap (at most \code{xi.max / 2}), since near the cap, and as \eqn{\xi \to 0},
 the likelihood barely depends on \eqn{\eta} and a fit can stop there short of
-the optimum (see \code{restarts}).}
+the optimum (see \code{restarts}). \code{xi.min} (default 0) bounds the
+shape below instead, through the shifted log link
+\eqn{\xi = \texttt{xi.min} + \exp(\eta)} (the default log link is
+\code{xi.min = 0}); a negative bound such as \code{xi.min = -0.5} admits
+bounded tails while keeping the fit out of the non-regular corner
+\eqn{\xi \le -1}, where a flexible scale can pin the support endpoint to the
+counts. It applies to every DEGPD model (family \code{"degpd"} only), cannot
+be combined with \code{link = "identity"} or a finite \code{xi.max}, and has
+no analytic third derivatives, so smoothing parameters are selected with
+finite-difference REML derivatives. \code{predict()}, \code{confint()} and
+\code{fixed} use the natural shape \eqn{\xi} (\code{fixed} values must
+exceed \code{xi.min}).}
 
 \item{zidegpd.args}{a list of arguments for ZIDEGPD family (e.g., m=1)}
 
@@ -307,11 +318,19 @@ whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
   \code{fixed} are fitted once, and every start fits the same data, including the
   same \code{maxdata} and \code{maxspline} subsamples.
 
-  For a penalised \code{"gwaring"} model without a sandwich adjustment, if
-  the marginal prefit leaves a free shape clamped on every row, compare it
-  with the interior start before the prefit. Compare penalised likelihoods
-  at identical initial smoothing parameters; keep the original start on a
-  tie. A genuine negative-binomial limit can still win.
+  For a penalised \code{"gwaring"} model without a sandwich adjustment,
+  the marginal (intercept-only) prefit is compared with the raw default
+  start (\eqn{k = 1}, \eqn{\rho = 2.5}) and six shape starts
+  (\eqn{k \in \{1, 10\}}, \eqn{\rho \in \{3, 10, 30\}}) by the penalised
+  likelihood each reaches at the initial smoothing parameters; the prefit
+  is kept unless another start improves on it by more than 0.01. If the
+  smoothing search then ends with \eqn{k} or \eqn{\rho} on a plateau of its
+  log link (\eqn{|\eta| > 9}, e.g. the negative-binomial limit
+  \eqn{\rho \to \infty}, where the score in \eqn{\log\rho} vanishes), the
+  same starts are screened again at the returned smoothing parameters and
+  the search is rerun from the best of them; the rerun is kept only if both
+  its REML criterion and its log-likelihood improve by more than 0.01
+  (at most twice). A genuine negative-binomial limit can still win.
 
   Model 2 (EGPD, DEGPD and ZIDEGPD) also tries up to three starts that place
   the two components at different response quantiles. It screens trial scales,
@@ -447,6 +466,43 @@ An object of class \code{egpd}. Among its components, \code{logLik} is
   \code{print()} notes it. \code{plateau} is assessed for the families
   \code{"egpd"}, \code{"degpd"}, \code{"zidegpd"}, \code{"ztdegpd"},
   \code{"gwaring"} and \code{"ztgwaring"}, and is \code{NA} for the others.
+
+  \code{nonregular} is \code{NULL}, except for a DEGPD fit with the identity shape
+  link (\code{degpd.args$link = "identity"}, families \code{"degpd"} and
+  \code{"ztdegpd"}) in the non-regular corner of the bounded-tail case: a negative
+  shape gives each row's support a finite upper endpoint \eqn{\sigma/|\xi|}, and a
+  count's cell probability \eqn{F(y+1) - F(y)} is largest, with a kink, where that
+  endpoint reaches \eqn{y + 1}. With the scale free to follow the data the fit can
+  pin the endpoints of rows at their own counts and drive \eqn{\xi}{xi} to about -1
+  or below; the likelihood is then not differentiable at the estimates, so
+  \code{negREML} (a Laplace approximation), the smoothing-parameter selection, the
+  Hessian behind \code{Vp} and \code{Vc} and Wald intervals are not valid, and the
+  fit is no evidence of a bounded tail. It is flagged when some row's fitted endpoint
+  is at most 0.01 above \eqn{y + 1} (or inside the count's cell), or when the fitted
+  shape is at or below \eqn{-0.99}: \code{nonregular} is then a list with the
+  \code{reasons}, the pinned \code{rows}, the smallest \code{endpoint.gap}
+  (endpoint minus count), the range of the fitted \code{shape} and a
+  \code{message}. The fit warns (class \code{"egpd_nonregular"}), the reason is
+  appended to \code{convergence.report}, \code{print()} and \code{summary()} add a
+  note, \code{confint(method = "wald")} returns \code{NA}, and \code{restarts}
+  prefers any regular converged fit.
+
+  \code{endpoint.margin} describes the same distance for every DEGPD fit (families
+  \code{"degpd"}, \code{"ztdegpd"} and \code{"zidegpd"}, any shape link), and is
+  \code{NULL} for other families: a list with the smallest relative \code{margin}
+  \eqn{\min_i \{1 + \xi_i (y_i + 1)/\sigma_i\} = \min_i \{1 - (y_i + 1)/e_i\}}{min_i
+  (1 + xi_i (y_i + 1) / sigma_i)} between the counts and the fitted support endpoints
+  \eqn{e_i = \sigma_i/|\xi_i|}{e_i = sigma_i / |xi_i|}, and the \code{row},
+  \code{count}, \code{endpoint} and \code{shape} where it is attained. The margin is
+  0 at the non-regular corner and at least 1 when no fitted shape is negative. It is
+  descriptive, and gives no warning: it says how bounded the fitted tail is and how
+  close the data come to its end, which is where Hamiltonian Monte Carlo on the same
+  model struggles (on 25 OpenDengue weekly series, every Stan fit with hundreds of
+  divergent transitions had a posterior median margin of 0.15 or less, and every
+  clean one 0.24 or more). It is not by itself a sign of a bad REML fit: simulated
+  bounded tails gave accurate fits with margins of 0.02 to 0.06 (\eqn{\xi = -0.4}{xi
+  = -0.4}, 400 counts). To check that a free-shape fit reached its optimum, see
+  \code{\link{degpd_screen}}.
 
   \code{hessian.rank} is \code{c(rank, npar)}: the numerical rank of the Hessian
   behind \code{Vp} and \code{Vc} (that of the negative log-likelihood -- the adjusted

@@ -832,38 +832,176 @@ rpoislnorm <- function(n, mu = 1, sigma = 1) {
 .gwaring1fns <- list(d0 = .gwaring1.d0, d120 = .gwaring1.d12, d340 = NULL, m = 1,
                      iG = .iG_gwaring, polish.profile = TRUE)
 
-.gwaring_profile_start <- function(beta, likfns, ld, trace) {
+## ------------------------------------------- starts for penalised generalized Waring fits
+##
+## The generalized Waring likelihood has two limiting corners where it is flat: rho -> Inf
+## with k fixed (the negative binomial with size k) and k, rho -> Inf with k / rho fixed
+## (by the symmetry of the law in a = mu (rho - 1) / k and k, a negative binomial whose
+## variance grows linearly in mu). Beyond the clamps (rho, k <= 1e15), and long before
+## them, the score in log k and log rho vanishes, so a coefficient search that enters
+## either corner cannot come back, and every later profile fit of the smoothing
+## parameter search starts from there. Which corner, or the interior, a search from one
+## start reaches is erratic: the marginal (intercept-only) prefit describes the marginal
+## law of a panel, which can look negative binomial when the conditional law given a
+## strong mean model is Waring with a finite rho. On a Lyme panel the prefit (k 0.42,
+## rho 22.6) went to rho = 1e15 in the first profile fit, and the smoothing search then
+## stopped there with negREML 3233.85, while an interior fit (rho 16.05) had 3229.12.
+## Penalised fits therefore screen a few (k, rho) starts by the penalised likelihood at
+## one penalty, before the smoothing search and, if that search ends on a plateau,
+## again at the smoothing parameters it returned (.gwaring_escape).
+
+## (k, rho) starts screened besides the marginal prefit and the package's raw start.
+.GW_SHAPE_STARTS <- list(c(1, 3), c(1, 10), c(1, 30), c(10, 3), c(10, 10), c(10, 30))
+
+## Are the k and rho predictors estimated (not held by `fixed`, nor absent)?
+.gwaring_free_shapes <- function(ld) {
+  vapply(2:3, function(j) {
+    X <- ld$X[[j]]
+    ncol(X) > 0L && !.is_pinned_block(X)
+  }, logical(1))
+}
+
+## Coefficients `beta` with each free shape block (k, rho) restarted at `shapes`: its
+## first coefficient set to the log of the start and the others to zero, as for a
+## supplied `inits`. The mean block is kept.
+.gwaring_with_shapes <- function(beta, ld, shapes) {
+  out <- as.vector(beta)
+  free <- .gwaring_free_shapes(ld)
+  for (j in 2:3) {
+    if (!free[j - 1L]) next
+    id <- which(ld$idpars == j)
+    out[id] <- 0
+    out[id[1L]] <- log(shapes[j - 1L])
+  }
+  out
+}
+
+## Does a free k or rho predictor sit on a plateau of its log link (|eta| > bound on some
+## row, the criterion of .plateau_flags)?
+.gwaring_on_plateau <- function(beta, ld, bound = 9) {
+  bx <- .count_box("gwaring")
+  v <- .count_box_values(as.vector(beta), ld, bx)
+  free <- .gwaring_free_shapes(ld)
+  any(vapply(2:3, function(j) free[j - 1L] && isTRUE(any(abs(log(v[[j]])) > bound)),
+             logical(1)))
+}
+
+## The penalised objective (on the scale of the log-likelihood) that a profile coefficient
+## fit from `start` reaches at the penalty in ld$S, or Inf, with the reason, if that fit
+## failed, stopped on rho's lower wall or on a saddle point.
+.gwaring_start_score <- function(start, likfns, ld) {
+  f <- tryCatch(.profile_inner(start, likfns, ld), error = function(e)
+    list(convergence = 1L, report = conditionMessage(e)))
+  if (!isTRUE(f$convergence == 0L) || .egpd_invalid_objective(f$objective))
+    return(structure(Inf, reason = f$report))
+  why <- .count_wall_report(f$pars, ld, "gwaring")
+  if (is.null(why))
+    why <- .inner_saddle(f, .search.pen, ld, likfns, ld$control$inner$gradtol)
+  g <- if (is.null(ld$gamma)) 1 else ld$gamma
+  if (is.null(why)) g * as.numeric(f$objective) else structure(Inf, reason = why)
+}
+
+## Before the smoothing search: compare the marginal prefit `beta` with the raw default
+## start (k = 1, rho = 2.5, the "waring.start" attribute) and .GW_SHAPE_STARTS, each
+## fitted at the initial penalty, and start from the one with the lowest penalised
+## objective. All are fitted to the same data at the same penalty, so their penalised
+## likelihoods are comparable (their Laplace scores are not when one sits on a plateau,
+## where the inner fit drops the flat coefficient). The prefit is kept unless another
+## start improves on it by more than `tol`; a genuine negative binomial limit still wins.
+.gwaring_profile_start <- function(beta, likfns, ld, trace, tol = 0.01) {
+  free <- .gwaring_free_shapes(ld)
+  if (!any(free)) return(beta)
   bx <- .count_box("gwaring")
   v <- .count_box_values(beta, ld, bx)
-  clamped <- vapply(2:3, function(j) {
-    X <- ld$X[[j]]
-    ncol(X) > 0L && !.is_pinned_block(X) && all(v[[j]] <= bx$lo[j] | v[[j]] >= bx$hi[j])
-  }, logical(1))
-  if (!any(clamped)) return(beta)
+  clamped <- any(vapply(2:3, function(j)
+    free[j - 1L] && all(v[[j]] <= bx$lo[j] | v[[j]] >= bx$hi[j]), logical(1)))
 
-  alt <- numeric(length(beta))
+  raw <- numeric(length(beta))
   first <- !duplicated(ld$idpars)
-  alt[first] <- attr(beta, "waring.start")[ld$idpars[first]]
-  ## Compare coefficients at one penalty, not Laplace scores of different rank.
-  score <- function(start) {
-    f <- tryCatch(.profile_inner(start, likfns, ld), error = function(e)
-      list(convergence = 1L, report = conditionMessage(e)))
-    if (!isTRUE(f$convergence == 0L) || .egpd_invalid_objective(f$objective))
-      return(structure(Inf, reason = f$report))
-    why <- .count_wall_report(f$pars, ld, "gwaring")
-    if (is.null(why))
-      why <- .inner_saddle(f, .search.pen, ld, likfns, ld$control$inner$gradtol)
-    if (is.null(why)) ld$gamma * f$objective else structure(Inf, reason = why)
+  raw[first] <- attr(beta, "waring.start")[ld$idpars[first]]
+  ## The grid starts keep the prefit's mean; their shape blocks restart.
+  cands <- c(list(as.vector(beta), raw),
+             lapply(.GW_SHAPE_STARTS, function(s) .gwaring_with_shapes(beta, ld, s)))
+  score <- vapply(cands, .gwaring_start_score, numeric(1), likfns = likfns, ld = ld)
+  best <- which.min(score)
+  if (!length(best) || !is.finite(score[best])) {
+    if (clamped)
+      warning("no Waring start inside the shape bounds was usable at the initial ",
+              "smoothing parameters; retaining the marginal start.", call. = FALSE)
+    return(beta)
   }
-  interior <- score(alt)
-  if (!is.finite(interior)) {
-    warning("Waring interior start was not usable: ", attr(interior, "reason"),
-            "; retaining the marginal start.", call. = FALSE)
-  } else if (interior + 0.01 < score(beta)) {
-    if (trace > 0) message("Waring: restarting inside the shape bounds after the marginal prefit.")
-    beta[] <- alt
-  }
+  if (is.finite(score[1L]) && score[1L] <= score[best] + tol)
+    return(beta)
+  if (trace > 0)
+    message(sprintf(paste0("Waring: starting from k = %.3g, rho = %.3g (penalised ",
+                           "log-likelihood %.3f higher than from the marginal prefit)."),
+                    exp(cands[[best]][which(first)[2L]]), exp(cands[[best]][which(first)[3L]]),
+                    score[1L] - score[best]))
+  beta[] <- cands[[best]]
   beta
+}
+
+## After the smoothing search: if the fit `fit.reml` ends with k or rho on a plateau
+## (.gwaring_on_plateau), the score there gave the search no way back. Restart the shape
+## blocks from the raw default start and .GW_SHAPE_STARTS at the returned smoothing
+## parameters, keeping the fitted mean, and if one reaches a penalised likelihood higher
+## by more than `tol`, run the smoothing search again from it. The new fit replaces the
+## old only if it converges with a REML criterion (the objective of the search) and a
+## log-likelihood both better by more than `tol`. At most `rounds` such restarts.
+## `run` is the search's result with the warnings it raised (.gwaring_collect), and so is
+## the value: the warnings of the fit that is kept.
+.gwaring_escape <- function(run, start, likfns, likdata, Sdata, control, correctV,
+                            outer, trace, tol = 0.01, rounds = 2L) {
+  fit.reml <- run$value
+  if (!any(.gwaring_free_shapes(likdata)) || !isTRUE(fit.reml$convergence == 0L))
+    return(run)
+  shapes <- c(list(exp(start[2:3])), .GW_SHAPE_STARTS)
+  g <- if (is.null(likdata$gamma)) 1 else likdata$gamma
+  for (r in seq_len(rounds)) {
+    b <- as.vector(fit.reml$beta)
+    if (!.gwaring_on_plateau(b, likdata)) break
+    ld <- likdata
+    ld$S <- .makeS(Sdata, exp(fit.reml$par))
+    cur <- g * as.numeric(.nllh.pen(b, ld, likfns))
+    if (.egpd_invalid_objective(cur)) break
+    cands <- lapply(shapes, function(s) .gwaring_with_shapes(b, ld, s))
+    score <- vapply(cands, .gwaring_start_score, numeric(1), likfns = likfns, ld = ld)
+    best <- which.min(score)
+    if (!length(best) || !is.finite(score[best]) || !(score[best] + tol < cur)) break
+    rerun <- tryCatch(.gwaring_collect(
+      .outer(fit.reml$par, cands[[best]], likfns, likdata, Sdata, control, correctV,
+             outer, trace)), error = function(e) NULL)
+    refit <- rerun$value
+    ## The old fit is on a plateau, where the Laplace criterion drops the flat coefficient
+    ## and is not comparable with that of a fit off it (.start_criterion): a fit that has
+    ## merely drifted part-way back along the plateau scores lower without fitting
+    ## better. So the log-likelihood, by which egpd() compares such fits, must improve too.
+    nll <- function(f) as.numeric(.nllh.nopen(as.vector(f$beta), likdata, likfns))
+    if (is.null(refit) || !isTRUE(refit$convergence == 0L) ||
+        .egpd_invalid_objective(refit$objective) ||
+        !(as.numeric(refit$objective) + tol < as.numeric(fit.reml$objective)) ||
+        !(nll(refit) + tol < nll(fit.reml)))
+      break
+    if (trace > 0)
+      message(sprintf(paste0("Waring: the smoothing search ended with a shape on a plateau; ",
+                             "a restart from k = %.3g, rho = %.3g lowered the criterion by %.3f."),
+                      shapes[[best]][1L], shapes[[best]][2L],
+                      as.numeric(fit.reml$objective) - as.numeric(refit$objective)))
+    fit.reml <- refit
+    run <- rerun
+  }
+  run
+}
+
+## The value of `expr` and the warnings it raised, muffled, to be re-raised by the caller
+## if that value is kept.
+.gwaring_collect <- function(expr) {
+  ws <- list()
+  value <- withCallingHandlers(expr, warning = function(w) {
+    ws[[length(ws) + 1L]] <<- w
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, warnings = ws)
 }
 
 .plnorm1.d0 <- function(pars, likdata) {

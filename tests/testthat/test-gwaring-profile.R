@@ -64,3 +64,60 @@ test_that("a Waring smooth can escape either shape clamp without rejecting the N
   expect_equal(unique(predict(preferred, type = "response")$rho), hi)
   expect_equal(preferred$logLik, fit(FALSE)$logLik, tolerance = 1e-8)
 })
+
+test_that("a Waring smoothing search that ends on the rho clamp is restarted inside it", {
+  ## With the start screen bypassed, the smoothing search starts and stays on the
+  ## clamp (zero score in log rho); the restart after it must recover the interior fit.
+  set.seed(1)
+  t <- rep(seq(0, 1, length.out = 70), each = 5)
+  mu <- exp(3 + 1.5 * sin(2*pi*t) + t)
+  d <- data.frame(t, y = rnbinom(length(t), 3, rbeta(length(t), 2.4, mu * 1.4/3)))
+  fit <- function(restarts = TRUE, inits = NULL)
+    egpd(list(y ~ s(t, k = 6), ~1, ~1), d, family = "gwaring", restarts = restarts,
+         inits = inits, correctV = FALSE)
+  ref <- fit(inits = c(log(mean(d$y)), 0, log(2.5)))
+  expect_equal(ref$convergence, 0L)
+  hi <- egpd:::cf_bounds_cpp()$gwaring[["rho_hi"]]
+  marginal <- egpd:::.setup.inner.inits
+  local_mocked_bindings(
+    .setup.inner.inits = function(inits, likdata, likfns, npar, family, ...) {
+      b <- marginal(inits, likdata, likfns, npar, family, ...)
+      if (is.null(inits)) b[which(likdata$idpars == 3L)[1L]] <- log(hi) + 2
+      b
+    },
+    .gwaring_profile_start = function(beta, ...) beta, .package = "egpd")
+  stuck <- fit(FALSE)
+  expect_equal(unique(predict(stuck, type = "response")$rho), hi)
+  expect_gt(stuck$negREML - ref$negREML, 5)
+
+  escaped <- fit()
+  expect_equal(escaped$convergence, 0L)
+  expect_lt(unique(predict(escaped, type = "response")$rho), 10)
+  expect_lt(escaped$negREML, ref$negREML + 0.01)
+  expect_equal(escaped$logLik, ref$logLik, tolerance = 1e-5)
+  ## (The genuine negative-binomial limit is kept: see the underdispersed case above,
+  ## whose default fit passes through the same restart.)
+})
+
+test_that("default Waring fits reach the negative-binomial corner the data call for", {
+  ## Counts with variance linear in the mean lie in the corner k, rho -> Inf (with k / rho
+  ## fixed) of the generalized Waring. The marginal prefit used to send the smooth fit to
+  ## the other corner, rho -> Inf at finite k, 23 REML units worse here.
+  set.seed(1)
+  t <- seq(0, 1, length.out = 300)
+  mu <- exp(2.5 + sin(6*pi*t) + t)
+  d <- data.frame(t, y = rnbinom(300, mu = mu, size = mu / 2))
+  fit <- function(inits = NULL)
+    suppressWarnings(egpd(list(y ~ s(t, k = 8), ~1, ~1), d, family = "gwaring",
+                          inits = inits, correctV = FALSE))
+  ref <- fit(c(log(mean(d$y)), log(10), log(3)))
+  p <- predict(ref, type = "response")
+  expect_gt(min(p$k), 1e10)
+  f <- fit()
+  expect_equal(f$convergence, 0L)
+  expect_lt(f$negREML, ref$negREML + 0.01)
+  expect_gt(f$logLik, ref$logLik - 0.01)
+  ## From the NB2 corner, where the marginal start leads, the criterion is much worse.
+  nb2 <- fit(c(log(mean(d$y)), 0, log(30)))
+  expect_gt(nb2$negREML - f$negREML, 10)
+})
