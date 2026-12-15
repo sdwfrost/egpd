@@ -92,7 +92,27 @@
 #'   sample before grouping, so compaction preserves their multiplicities
 #'   in sample-dependent transformations. Defaults to \code{FALSE}. For custom likelihoods see
 #'   the observation map under \code{custom.fns}.
-#' @param egpd.args a list of arguments for EGPD family (e.g., m=1)
+#' @param egpd.args a list of arguments for the continuous EGPD family. \code{m} selects
+#'   the G-function (model 1-6, default 1). The shape \eqn{\xi} has an identity link and
+#'   is unbounded by default. \code{xi.min} bounds it below instead, through the shifted
+#'   log link \eqn{\xi = \texttt{xi.min} + \exp(\eta)}, as \code{degpd.args$xi.min} does
+#'   for the DEGPD. With \eqn{\xi < -1} the continuous likelihood is unbounded: the
+#'   GPD density is infinite at its upper support endpoint \eqn{\sigma/|\xi|}, which a
+#'   free scale (or, for every data set, an intercept-only fit) can put on the largest
+#'   observation, and a free fit can run there (see \code{nonregular}).
+#'   \code{xi.min = -0.5} keeps the fit in the range where maximum likelihood is
+#'   regular, and any bound above -1 keeps the likelihood bounded. A shape that runs
+#'   onto the bound (the likelihood still rising there) is reported on a plateau of the
+#'   link (see \code{plateau}). The bound applies to every carrier and must be a finite
+#'   number; the shape's linear predictor is then named \code{logshape}, and
+#'   \code{predict()}, \code{confint()} and \code{fixed} use the natural shape
+#'   (\code{fixed} values must exceed \code{xi.min}). It has no analytic third
+#'   derivatives, so smoothing parameters are selected with finite-difference REML
+#'   derivatives. Model 1's objective and its first to fourth derivatives come from one
+#'   exact kernel (fourth-order automatic differentiation), accurate near \eqn{\xi = 0},
+#'   as \eqn{y/\sigma \to 0}, next to the endpoint and for large \eqn{\kappa}. For every
+#'   carrier an observation at or beyond the endpoint has density zero: the objective
+#'   is \code{+Inf}, not a finite penalty.
 #' @param degpd.args a list of arguments for the DEGPD family. \code{m} selects the
 #'   G-function (model 1-6, default 1). \code{xi.max} (default \code{Inf}) caps the
 #'   tail index \eqn{\xi} via a bounded shape link
@@ -264,6 +284,30 @@
 #'   \code{fixed} are fitted once, and every start fits the same data, including the
 #'   same \code{maxdata} and \code{maxspline} subsamples.
 #'
+#'   Where the shape may be negative -- the continuous EGPD under its default identity
+#'   link, or with \code{egpd.args$xi.min} below -0.25, and the DEGPD under
+#'   \code{degpd.args$link = "identity"} or with \code{degpd.args$xi.min} below -0.25 --
+#'   three bounded-tail starts are added: \eqn{\xi = -0.25}, with the scale putting the
+#'   support endpoint \eqn{\sigma/|\xi|} at 1.5 times the largest observation (for
+#'   counts, the largest count plus one), combined with the two fills above and a sharp
+#'   carrier (\eqn{\log\kappa = \log 8}; for continuous model 2 on \eqn{\kappa_1}
+#'   only), mapped onto the shifted log link under a bound. With smooth terms there is
+#'   also a staged start (when the shape can be 0): the model is fitted with the shape
+#'   held at 0, and the shape is then freed from that fit's coefficients and smoothing
+#'   parameters (\code{options(egpd.degpd.staged = "auto")} runs it only when no other
+#'   start reached a regular fit, \code{"never"} skips it). A converged fit in the
+#'   non-regular corner (see \code{nonregular}) is returned only when no start
+#'   reached a regular fit, with a warning. For the continuous EGPD, whose likelihood
+#'   is unbounded for \eqn{\xi < -1} on any data, a regular fit is at best a local
+#'   maximum: when some starts ran into that corner and the regular fit returned has a
+#'   parameter on a plateau of its link (see \code{plateau}), the likelihood is rising
+#'   towards the corner, and a warning of class \code{"egpd_nonregular_starts"} says so
+#'   and recommends \code{egpd.args$xi.min}. On \code{\link{malaria_colombia}} (smooth scale), for
+#'   example, every start freed from a fit at a fixed shape in \eqn{[-0.5, 0]} runs to
+#'   \eqn{\xi = -1}, while the best regular fit has \eqn{\xi = 0.09} and a
+#'   log-likelihood about 27 units below that of the fit with
+#'   \code{xi.min = -0.5}, whose shape stays on the bound.
+#'
 #'   For a penalised \code{"gwaring"} model without a sandwich adjustment,
 #'   the marginal (intercept-only) prefit is compared with the raw default
 #'   start (\eqn{k = 1}, \eqn{\rho = 2.5}) and six shape starts
@@ -432,6 +476,18 @@
 #'   note, \code{confint(method = "wald")} returns \code{NA}, and \code{restarts}
 #'   prefers any regular converged fit.
 #'
+#'   For the continuous EGPD (family \code{"egpd"}, either shape link) \code{nonregular}
+#'   flags a fit that ran into the corner \eqn{\xi \le -1}, where the likelihood is
+#'   unbounded (the density is infinite at the upper support endpoint
+#'   \eqn{\sigma/|\xi|}, which the fit puts on an observation): the fitted shape is at
+#'   or below \eqn{-0.99}, or a row with \eqn{\xi < -1} has its endpoint within a
+#'   relative gap \eqn{1 + \xi y/\sigma \le 10^{-3}} of its observation. The list then
+#'   has the \code{reasons}, the pinned \code{rows}, the \code{endpoint.gap} and
+#'   \code{relative.gap} of the closest row, the range of the fitted \code{shape} and a
+#'   \code{message} recommending a lower bound \code{egpd.args$xi.min} (-0.5 for
+#'   regular inference; any value above -1 keeps the likelihood bounded). The warning,
+#'   convergence report, notes and \code{NA} Wald intervals are as for the DEGPD.
+#'
 #'   \code{endpoint.margin} describes the same distance for every DEGPD fit (families
 #'   \code{"degpd"}, \code{"ztdegpd"} and \code{"zidegpd"}, any shape link), and is
 #'   \code{NULL} for other families: a list with the smallest relative \code{margin}
@@ -517,6 +573,16 @@ if (xi.min != 0) {
   if (is.finite(xi.max))
     stop("`degpd.args$xi.min` cannot be combined with a finite `xi.max`", call. = FALSE)
 }
+## egpd.args$xi.min: a lower bound on the continuous EGPD shape. The default (NULL) is
+## the unbounded identity link; a bound switches to the shifted log link
+## xi = xi.min + exp(eta), as degpd.args$xi.min does for the DEGPD.
+cxi.min <- egpd.args$xi.min
+if (!is.null(cxi.min)) {
+  if (!is.numeric(cxi.min) || length(cxi.min) != 1L || !is.finite(cxi.min))
+    stop("`egpd.args$xi.min` must be a finite number", call. = FALSE)
+  if (family != "egpd")
+    stop("`egpd.args$xi.min` is available for family = \"egpd\" only", call. = FALSE)
+}
 if (family == "degpd" && !is.null(degpd.args$m) &&
     (!is.numeric(degpd.args$m) || length(degpd.args$m) != 1L ||
      is.na(degpd.args$m) || !(degpd.args$m %in% 1:6)))
@@ -568,14 +634,17 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
   ybar <- if (is.numeric(yv)) mean(yv, na.rm = TRUE) else NA_real_
   if (is.finite(ybar) && (!cont || ybar > 0)) {
     zi <- family == "zidegpd"
-    ## the continuous EGPD's shape xi has an identity link
-    idlink <- cont || isTRUE(family.info$lik.fns$identity.xi)
+    ## the continuous EGPD's shape xi has an identity link, unless it is bounded below
+    ## (egpd.args$xi.min: the shifted log link xi = xi.min + exp(eta))
+    cshift <- cont && !is.null(cxi.min)
+    idlink <- (cont && !cshift) || isTRUE(family.info$lik.fns$identity.xi)
     ## the shape link the starts are written for: a finite xi.max bounds DEGPD's shape
     ## (ZIDEGPD ignores it), and .shape_eta() keeps those starts inside the cap
     xm <- if (family == "degpd" && !idlink) xi.max else Inf
-    ## a lower bound on the shape under the log link (degpd.args$xi.min): xi = xi.min + exp(eta)
-    xmin <- if (family == "degpd" && !idlink) xi.min else 0
-    shifted <- xmin != 0
+    ## a lower bound on the shape under the log link (degpd.args$xi.min, or
+    ## egpd.args$xi.min for the continuous EGPD): xi = xi.min + exp(eta)
+    xmin <- if (family == "degpd" && !idlink) xi.min else if (cshift) cxi.min else 0
+    shifted <- xmin != 0 || cshift
     shape_eta <- function(v) if (shifted) .shape_eta(v, xi.min = xmin) else .shape_eta(v, idlink, xm)
     nrest <- family.info$npar - 2L - zi
     ## a moderate zero-inflation start: at most half of the observed zeros
@@ -610,13 +679,22 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
     ## 13_malaria_national M0 all five ended there (best logLik -1063.7), while the
     ## start xi = -0.25, kappa = 8 reaches the regular xi = -0.116 (logLik -1057.2),
     ## which the selection below then prefers.
+    ## The continuous EGPD (identity link, or a bound xi.min below -0.25) gets the same
+    ## starts, its endpoint at 1.5 times the largest observation. Its positive-shape
+    ## starts used to be all it had: on malaria_colombia (smooth scale) the default
+    ## stopped at xi = -0.109, logLik -1057.14 and negREML 1115.06, while the
+    ## fits at fixed xi = -0.5 to -0.3 have logLik -1008.7 to -1013.2 and negREML
+    ## about 1069.5.
     ymax <- suppressWarnings(max(yv, na.rm = TRUE))
     ## Under a lower shape bound below -0.25 (xi.min) the same starts apply, mapped
     ## onto the shifted log link.
-    if (!cont && (idlink || (shifted && xmin < -0.25)) && is.finite(ymax) && ymax > 0) {
+    if ((idlink || (shifted && xmin < -0.25)) && is.finite(ymax) && ymax > 0) {
       xneg <- -0.25
-      scale_neg <- log(abs(xneg) * 1.5 * (ymax + 1))
-      negfills <- c(fills, list(rep(log(8), nrest)))
+      scale_neg <- log(abs(xneg) * 1.5 * (if (cont) ymax else ymax + 1))
+      ## the sharp carrier: log kappa = log 8 (for the continuous mixture, model 2,
+      ## on kappa1 only, with the components' weights equal)
+      sharp <- if (cont && "logitp" %in% family.info$nms) c(log(8), 0, 0) else rep(log(8), nrest)
+      negfills <- c(fills, list(sharp))
       starts <- c(starts, lapply(negfills, function(cf)
         .eta_start(c(scale_neg, shape_eta(xneg), cf,
                      if (zi) stats::qlogis(pi0)))))
@@ -705,10 +783,12 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
     xi_pinned <- length(fixed) && 2L %in% suppressWarnings(vapply(
       names(fixed), .match_param_name, integer(1), ptab = family.info$ptab))
     proto <- Find(Negate(is.null), cand)
-    if (trace > 0 && !want_staged && staged == "auto" && family == "degpd" &&
-        (idlink || (shifted && xmin < 0)) && !xi_pinned && !is.null(proto) && length(proto$sp))
-      message("DEGPD restarts: a start reached a regular fit; the staged start is not needed.")
-    if (want_staged && family == "degpd" && (idlink || (shifted && xmin < 0)) && !xi_pinned &&
+    ## (the continuous EGPD, under the identity link or a bound xi.min < 0, likewise)
+    staged_ok <- family %in% c("degpd", "egpd") && (idlink || (shifted && xmin < 0))
+    if (trace > 0 && !want_staged && staged == "auto" && staged_ok &&
+        !xi_pinned && !is.null(proto) && length(proto$sp))
+      message(toupper(family), " restarts: a start reached a regular fit; the staged start is not needed.")
+    if (want_staged && staged_ok && !xi_pinned &&
         !is.null(proto) && length(proto$sp)) {
       v0 <- 0
       .rng_restore(rng0)
@@ -725,7 +805,7 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
           starts[[k]] <- structure(as.numeric(unlist(blocks)), egpd.full.coef = TRUE)
           rho1 <- if (length(f1$sp) == length(proto$sp)) log(f1$sp) else rho0
           cand[k] <- list(run_start(k, rho = rho1))
-          if (trace > 0) message("DEGPD restarts: staged start from the fit with xi held at 0.")
+          if (trace > 0) message(toupper(family), " restarts: staged start from the fit with xi held at 0.")
         }
       }
     }
@@ -788,6 +868,31 @@ if (isTRUE(restarts) && is.null(inits) && family %in% c("egpd", "degpd", "zidegp
                                "case; see `nonregular`): the returned fit is the best of those by ",
                                "log-likelihood and should not be interpreted"),
                         length(cand), length(keep)), call. = FALSE)
+      ## The continuous EGPD likelihood is unbounded in the corner xi < -1 for any data
+      ## (an endpoint on the largest observation), so a regular fit is at best a local
+      ## maximum, and some starts can run into the corner even where that local maximum
+      ## is the usual estimate. When they did and the regular fit returned is itself
+      ## degenerate -- a parameter on a plateau of its link (`plateau`, e.g. kappa on
+      ## the sigma-kappa ridge) -- the likelihood is rising towards xi <= -1 and the fit
+      ## can lie far below the fits at fixed negative shapes: on malaria_colombia every
+      ## start freed from a fit at fixed xi in [-0.5, 0] ran to xi = -1, while the best
+      ## regular fit (xi = 0.094, kappa 7e11) has logLik -1035.4, against -1008.7 with
+      ## xi.min = -0.5. Say so, and how to bound the shape.
+      if (cont && length(reg) && isTRUE(any(cand[[best]]$plateau))) {
+        corner <- which(vapply(seq_along(cand), function(k)
+          !is.null(cand[[k]]) && nonreg(k), logical(1)))
+        if (length(corner))
+          warning(structure(class = c("egpd_nonregular_starts", "warning", "condition"), list(
+            message = sprintf(paste0(
+              "restarts: %d of the %d starts ran into the non-regular corner xi <= -1, where the ",
+              "continuous EGPD likelihood is unbounded, and the best regular fit has %s on a ",
+              "plateau of its link: the likelihood is rising towards xi = -1, and the fit can lie ",
+              "well below the fits at fixed negative shapes. Bound the shape below with ",
+              "egpd.args = list(xi.min = -0.5) for regular inference (any xi.min above -1 keeps ",
+              "the likelihood bounded)"), length(corner), length(cand),
+              paste(names(cand[[best]]$plateau)[which(cand[[best]]$plateau)], collapse = ", ")),
+            call = NULL)))
+      }
       return(cand[[best]])
     }
     ## Never degrade quietly: a silent fall-through to one start is the failure mode
@@ -886,7 +991,8 @@ if (!(family %in% c("degpd", "ztdegpd")) || isTRUE(family.info$lik.fns$identity.
 ## pins kappa itself rather than log kappa.
 if (length(fixed)) {
   .fx <- .setup.fixed.egpd(fixed, formula, data, family.info$nms, xi.max = xi.max,
-                           xi.min = if (family == "degpd") xi.min else 0,
+                           xi.min = if (family == "degpd") xi.min else
+                             if (family == "egpd" && !is.null(cxi.min)) cxi.min else 0,
                            ptab = family.info$ptab,
                            unlink = if (family == "custom") family.info$lik.fns$unlink)
   formula <- .fx$formula
@@ -941,7 +1047,8 @@ data <- temp.data$data
 ## Only DEGPD's log-shape link supports a finite cap.
 temp.data$lik.data$xi.max <- xi.max
 temp.data$lik.data$bounded.xi <- is.finite(xi.max)
-temp.data$lik.data$xi.min <- if (family == "degpd") xi.min else 0
+temp.data$lik.data$xi.min <- if (family == "degpd") xi.min else
+  if (family == "egpd" && !is.null(cxi.min)) cxi.min else 0
 ## The analytic log-determinant contractions combine d340, which has one row per
 ## observation, with the design rows, of which a compact fit keeps one per distinct
 ## covariate row -- for every family that has third derivatives (continuous EGPD
@@ -1265,6 +1372,63 @@ return(gams)
                         "is pinned by the data), so negREML, the smoothing-parameter selection, ",
                         "the Hessian behind standard errors and Wald intervals are not valid, and ",
                         "the fit is no evidence of a bounded tail"))
+}
+
+## The non-regular corner of a continuous EGPD fit (family "egpd", identity or shifted
+## log shape link), or NULL for a regular fit. With xi < 0 each row's GPD baseline has a
+## finite upper endpoint e = sigma / |xi|, and its density behaves like
+## (1 - y/e)^(-1/xi - 1) next to it: for xi < -1 it is unbounded there, so a scale
+## free to follow the data can put an endpoint on an observation and the likelihood
+## rises without bound (Smith 1985). A fit that runs there has xi at or below about -1
+## and an endpoint within rounding of an observation; its log-likelihood, negREML and
+## Hessian (hence standard errors and Wald intervals) are not those of a regular
+## maximum, and it is no evidence of the shape it reports. Flagged:
+## - a fitted shape at or below -1 + `xi.tol`;
+## - rows with xi < -1 whose relative endpoint gap 1 - y/e = 1 + xi y / sigma is at
+##   most `gap.tol` (the endpoint pinned on the observation).
+## On malaria_colombia (smooth scale) the fits at fixed xi <= -1 collapse an endpoint
+## onto an observation with a gap of about 1e-7 (relative 1e-11) and a non-finite
+## log-likelihood. A bound egpd.args$xi.min > -1 keeps the likelihood bounded.
+.egpd_nonregular <- function(fit, gap.tol = 1e-3, xi.tol = 0.01) {
+  if (!identical(as.vector(fit$family), "egpd"))
+    return(NULL)
+  nm <- names(fit)[1:2]
+  if (!identical(nm[1L], "logscale") || !(nm[2L] %in% c("shape", "logshape")))
+    return(NULL)
+  X <- fit$likdata$X
+  if (all(vapply(X[1:2], function(x) !ncol(x) || .is_pinned_block(x), logical(1))))
+    return(NULL)
+  y <- fit$likdata$y[, 1]
+  ls <- fit[[1L]]$fitted
+  xi <- tryCatch(.egpd_invlink(fit, nm[2L], fit[[2L]]$fitted), error = function(e) NULL)
+  if (is.null(xi) || length(ls) != length(y) || length(xi) != length(y))
+    return(NULL)
+  neg <- which(is.finite(xi) & is.finite(ls) & is.finite(y) & xi < 0)
+  if (!length(neg))
+    return(NULL)
+  rel <- 1 + xi[neg] * y[neg] / exp(ls[neg])
+  pinned <- neg[xi[neg] < -1 & rel <= gap.tol]
+  low <- xi[neg] <= -1 + xi.tol
+  if (!length(pinned) && !any(low))
+    return(NULL)
+  j <- which.min(rel)
+  e <- exp(ls[neg[j]]) / -xi[neg[j]]
+  reasons <- c(
+    if (any(low))
+      sprintf("the fitted shape (min xi = %.4g) is at or below -1 (within %g), where the density is unbounded at the support endpoint sigma/|xi|",
+              min(xi[neg]), xi.tol),
+    if (length(pinned))
+      sprintf(paste0("the fitted endpoint is within a relative gap of %g of the observation in %d ",
+                     "row(s) (closest: row %d, y %.6g, endpoint %.6g, relative gap %.3g)"),
+              gap.tol, length(pinned), neg[j], y[neg[j]], e, rel[j]))
+  list(reasons = reasons, rows = pinned, endpoint.gap = e - y[neg[j]], relative.gap = rel[j],
+       shape = range(xi[neg]),
+       message = paste0("non-regular continuous EGPD fit: ", paste(reasons, collapse = "; and "),
+                        ". The likelihood is unbounded for xi < -1, so the log-likelihood, negREML, ",
+                        "the smoothing-parameter selection, the Hessian behind standard errors ",
+                        "and Wald intervals are not valid, and the fit is no evidence of a bounded ",
+                        "tail. Bound the shape below with egpd.args = list(xi.min = -0.5) for regular ",
+                        "inference (any xi.min above -1 keeps the likelihood bounded)"))
 }
 
 ## How close the fitted upper support endpoints of a DEGPD fit come to the counts, on
@@ -1612,7 +1776,7 @@ invisible(x)
 #' Prints the formulae of the fit, a note if a linear predictor sits on a plateau
 #' of its link (component \code{plateau}, see \code{\link{egpd}}), a note if the
 #' Hessian behind the standard errors is singular (component \code{hessian.rank}), and
-#' a note if a DEGPD fit is non-regular (component \code{nonregular}).
+#' a note if a DEGPD or continuous EGPD fit is non-regular (component \code{nonregular}).
 #'
 #' @param x a fitted \code{egpd} object
 #' @param ... not used

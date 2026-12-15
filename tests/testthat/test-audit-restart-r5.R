@@ -147,7 +147,12 @@ test_that("fits without smooths are still chosen by the log-likelihood", {
     egpd(fl, d, family = "egpd", egpd.args = list(m = 4), inits = s, restarts = FALSE))
   ll <- vapply(fits, function(f) f$logLik, 0)
   f <- egpd(fl, d, family = "egpd", egpd.args = list(m = 4))
-  expect_identical(f$coefficients, fits[[r5_choice(ll, ll, prefer_first = TRUE)]]$coefficients)
+  ## `restarts` also tries bounded-tail starts (xi = -0.25) for the continuous EGPD; one
+  ## of them reaches the same optimum as the best start above, to rounding, and may be
+  ## the one kept
+  expect_equal(f$logLik, max(ll), tolerance = 1e-8)
+  expect_equal(f$coefficients, fits[[r5_choice(ll, ll, prefer_first = TRUE)]]$coefficients,
+               tolerance = 1e-5)
 })
 
 test_that("REML is not compared across fits that ran to a boundary of a link", {

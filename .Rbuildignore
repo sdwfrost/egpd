@@ -15,3 +15,5 @@
 ^\.venv$
 ^egpd\.Rcheck$
 ^egpd_.*\.tar\.gz$
+^data-raw$
+^verify_degpd_endpoint_sympy\.py$

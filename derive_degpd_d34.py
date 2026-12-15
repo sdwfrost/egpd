@@ -2,6 +2,13 @@
 """
 Generate C++ third/fourth-derivative code (d34) for the discrete EGPD families.
 
+SUPERSEDED: src/degpd.cpp no longer contains this script's output. degpd1d34() and
+degpd1id34() are now fourth-order automatic differentiation (src/egpd_taylor4.h) of
+the exact model-1 cell kernel in src/degpd1_identity.cpp (m1k::nll1). The closed
+forms below were non-finite or far off next to the xi < 0 endpoint (third and fourth
+derivatives up to 1e34 relatively off one ulp from a support switch). The script is
+kept for its derivation notes and the column-order check (`indexcheck`).
+
 WHY THIS EXISTS
 ---------------
 `.outer()` in R/setup_and_fit.R selects smoothing parameters by REML. It can use a

@@ -56,6 +56,8 @@ navbar:
           href: articles/predictive-coverage.html
         - text: "Parameter Estimate Coverage Assessment"
           href: articles/parameter-coverage.html
+        - text: "Bounded-Tail Discrete EGPDs: Exact Endpoints and Their Knots"
+          href: articles/degpd-endpoint.html
 
 reference:
   - title: "Package Overview"
@@ -66,6 +68,8 @@ reference:
     desc: "Main function for fitting EGPD, DEGPD, and ZIDEGPD GAMs."
     contents:
       - egpd
+      - degpd_endpoint
+      - confint.degpd_endpoint
 
   - title: "Univariate Fitting"
     desc: "Maximum likelihood and Bernstein polynomial fitting of univariate EGPD distributions."
@@ -261,3 +265,4 @@ reference:
       - ny_complaints
       - docvisits
       - nsw_offenses
+      - malaria_colombia

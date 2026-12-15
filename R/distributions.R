@@ -1939,6 +1939,22 @@ ddiscegpd <- function(x, prob = NA, kappa = NA, delta = NA, sigma = NA, xi = NA,
 
   if (log) out[off] <- -Inf
   on_lat <- which(param_ok & !is.na(xv) & is.finite(xv) & xv >= 0 & xv == floor(xv))
+  ## Power carriers (type 1, and type 6 as a mixture of two): the exact cell
+  ## kernel shared with the fitting code. P(x) = H(x + 1)^kappa (1 - exp(-kappa w)),
+  ## w = log(H(x + 1)/H(x)) from the survival ratio of the cell, so no two rounded
+  ## tail probabilities are differenced, the top count uses S(x) alone, and there
+  ## is no probability floor. Counts beyond 2^53 keep the general path below.
+  if (type %in% c(1L, 6L) && length(on_lat)) {
+    j <- on_lat
+    lp <- if (type == 1L) {
+      degpd1_logpmf_cpp(xv[j], sv[j], xiv[j], kv[j])
+    } else {
+      degpd6_logpmf_cpp(xv[j], sv[j], xiv[j], kv[j], dv[j], pv[j])
+    }
+    done <- !is.nan(lp)
+    out[j[done]] <- if (log) lp[done] else exp(lp[done])
+    on_lat <- j[!done]
+  }
   if (length(on_lat)) {
     xl <- xv[on_lat]; pl <- pv[on_lat]; kl <- kv[on_lat]
     dl <- dv[on_lat]; sl <- sv[on_lat]; xil <- xiv[on_lat]

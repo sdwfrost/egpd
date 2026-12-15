@@ -101,7 +101,8 @@ test_that("identity support, zero and endpoint cells have consistent derivatives
     got <- fns$d120(b, ld); want <- audit_native_fd(ref, b, 0.0002)
     expect_equal(unname((got-want)/(1+abs(want))), matrix(0, nrow(got), ncol(got)),
                  tolerance = 5e-5, info = paste("endpoint carrier", m))
-    expect_equal(fns$d0(b, audit_native_data(4, n)), 1e20)
+    ## y = 4 is beyond the endpoint 3.125: no probability, NLL +Inf (was the 1e20 penalty)
+    expect_identical(fns$d0(b, audit_native_data(4, n)), Inf)
     expect_equal(as.numeric(fns$d120(b, audit_native_data(4, n))), rep(0, n+n*(n+1)/2))
     b[1] <- log(0.2)
     expect_equal(fns$d0(b, audit_native_data(0, n)), 0, tolerance = 1e-12)
@@ -133,9 +134,20 @@ test_that("identity high derivatives request a real fallback near zero", {
   for (xi in c(0, -1e-6, 1e-6, -0.04999, 0.04999)) {
     b <- c(log(3), xi, log(1.5))
     expect_error(egpd:::.degpd1idfns$d340(b, ld), class = "egpd_d34_unavailable")
-    expect_error(egpd:::degpd1id34(as.list(b), ld$X[[1]], ld$X[[2]], ld$X[[3]],
-                                  ld$y[,1], 0L, 0L, ld$offsets, Inf),
-                 "unstable near zero")
+    ## The native third derivatives (automatic differentiation of the cell kernel)
+    ## no longer break down near zero shape (the generated closed forms did, and
+    ## raised "unstable near zero"): they match differences of the Hessian.
+    d34 <- egpd:::degpd1id34(as.list(b), ld$X[[1]], ld$X[[2]], ld$X[[3]],
+                             ld$y[,1], 0L, 0L, ld$offsets, Inf)
+    expect_true(all(is.finite(d34)))
+    h <- 1e-5
+    dH <- function(i) {
+      e <- replace(numeric(3), i, h)
+      (egpd:::.degpd1idfns$d120(b + e, ld)[, 4:9] - egpd:::.degpd1idfns$d120(b - e, ld)[, 4:9]) / (2*h)
+    }
+    D1 <- dH(1); D2 <- dH(2); D3 <- dH(3)
+    want <- cbind(D1, D2[, 4:6], D3[, 6])
+    expect_lt(max(abs(d34[, 1:10] - want) / (1 + abs(want))), 1e-7)
   }
 })
 

@@ -121,17 +121,19 @@ static inline double egpd_tb_logZ(double lkappa);
 
 // Predictor-scale objective shared by the exact likelihood and the local
 // derivative stencils. Models use the native (not public carrier-type) ordering;
+// an observation outside the support (or where the density is zero or cannot be
+// evaluated) gives +Inf, never a finite penalty (as the DEGPD kernels);
 // model == -2 uses direct lkappa2 for egpd2d34.
 static inline double egpd_cont_nll(double y, const std::vector<double>& t, int model) {
   for (size_t i = 0; i < t.size(); ++i) {
-    if (!std::isfinite(t[i])) return 1e20;
+    if (!std::isfinite(t[i])) return R_PosInf;
   }
   if (egpd_cont_oos(y, t[0], t[1]))
-    return 1e20;
+    return R_PosInf;
   if (y == 0.0) {
-    if (model == 1) return (t[2] == 0.0) ? t[0] : 1e20;
+    if (model == 1) return (t[2] == 0.0) ? t[0] : R_PosInf;
     if (model == 2) {
-      if (t[2] != 0.0) return 1e20;
+      if (t[2] != 0.0) return R_PosInf;
       double lp = -std::max(-t[4], 0.0) - std::log1p(std::exp(-std::abs(t[4])));
       return t[0] - lp;
     }
@@ -145,34 +147,34 @@ static inline double egpd_cont_nll(double y, const std::vector<double>& t, int m
         double lq = -std::max(t[4], 0.0) - std::log1p(std::exp(-std::abs(t[4])));
         return t[0] - lq;
       }
-      return 1e20;
+      return R_PosInf;
     }
-    if (model == 3) return 1e20;
+    if (model == 3) return R_PosInf;
     if (model == 4) {
-      if (t[3] != 0.0) return 1e20;
+      if (t[3] != 0.0) return R_PosInf;
       double log1pd = t[2] > 0.0 ? t[2] + std::log1p(std::exp(-t[2])) : std::log1p(std::exp(t[2]));
       return t[0] - 0.5 * (log1pd - std::log(2.0));
     }
     double k = std::exp(t[2]);
     // kappa = 0 (lkappa < -745.1) is the kappa -> 0 limit of carriers 5 and 6
-    if (!std::isfinite(k)) return 1e20;
+    if (!std::isfinite(k)) return R_PosInf;
     if (model == 5) {
       if (egpd_tn_subnormal(k)) return t[0] - (-0.5 * k + k / 6.0);
       double denom = egpd_tn_norm(k);
       double logg = 0.5 * t[2] - 0.5 * std::log(2.0 * M_PI) - 0.5 * k - std::log(denom);
-      return std::isfinite(logg) ? (t[0] - logg) : 1e20;
+      return std::isfinite(logg) ? (t[0] - logg) : R_PosInf;
     }
     // Carrier 6: the incomplete-beta difference below cancels as kappa -> 0
     // (relative error ~eps/kappa). There use the equal normalised form
     // g = (1 - C s^2)^(kappa - 1) / Z(kappa), C = (15/16)^2, here at s = 1.
     if (k < 1e-2) {
       double logg = (k - 1.0) * std::log1p(-225.0 / 256.0) - egpd_tb_logZ(t[2]);
-      return std::isfinite(logg) ? (t[0] - logg) : 1e20;
+      return std::isfinite(logg) ? (t[0] - logg) : R_PosInf;
     }
     double lo = 1.0 / 32.0, width = 0.5 - lo;
     double denom = R::pbeta(0.5, k, k, 1, 0) - R::pbeta(lo, k, k, 1, 0);
     double logg = std::log(width) + R::dbeta(lo, k, k, 1) - std::log(denom);
-    return std::isfinite(logg) ? (t[0] - logg) : 1e20;
+    return std::isfinite(logg) ? (t[0] - logg) : R_PosInf;
   }
   double z = y * std::exp(-t[0]), xi = t[1], v = xi * z;
   double r_over_z;
@@ -254,7 +256,7 @@ static inline double egpd_cont_nll(double y, const std::vector<double>& t, int m
     logg = std::log(width) + R::dbeta(u, k, k, 1) - std::log(denom);
   }
   double res = t[0] + (1.0 + xi) * A - logg;
-  return std::isfinite(res) ? res : 1e20;
+  return std::isfinite(res) ? res : R_PosInf;
 }
 
 // The generated analytic expressions divide by xi repeatedly. In a small,
@@ -475,7 +477,7 @@ static inline TBnorm tb_interval(double lkappa, double lo, double hi) {
   const double C = 225.0 / 256.0;
   double km1 = std::expm1(lkappa);
   // kappa = Inf (lkappa > 709.78) or NaN: no normaliser; callers see non-finite
-  // derivatives and fall back to the out-of-support row (d0 is 1e20 there).
+  // derivatives and fall back to the out-of-support row (d0 is +Inf there).
   if (!std::isfinite(km1)) {
     TBnorm bad = {R_NaN, R_NaN, R_NaN};
     return bad;
@@ -519,7 +521,7 @@ static inline double egpd_tb_logZ(double lkappa) {
 // unreliable (y/sigma -> 0, xi -> 0) or overflow (e.g. next to the xi < 0
 // endpoint). This replaces predictor-scale finite-difference stencils, which
 // carried ~eps*|NLL|/h^2 noise and could step across the endpoint into the
-// 1e20 out-of-support penalty.
+// out-of-support objective (+Inf).
 template<int N>
 inline egpd_ad::Jet<N> egpd_softplus_jet(const egpd_ad::Jet<N>& x) {
   using namespace egpd_ad;

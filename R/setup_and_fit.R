@@ -1058,7 +1058,10 @@ if (is.null(inits)) {
     ## and under the bounded link (xi.max) map it inside the cap (.shape_eta).
     xm <- if (is.null(likdata$xi.max)) Inf else likdata$xi.max
     xmin <- if (is.null(likfns$xi.min)) 0 else likfns$xi.min
+    ## the continuous EGPD starts at xi = 0.05 under its identity link, and so also
+    ## under a lower bound (egpd.args$xi.min; xi.min = 0 is the plain log link)
     xi0 <- if (isTRUE(likfns$identity.xi)) exp(.05) else
+      if (family == "egpd" && !is.null(likfns$xi.min)) .shape_eta(.05, xi.min = xmin) else
       if (xmin != 0) .shape_eta(exp(.05), xi.min = xmin) else
       if (is.finite(xm)) .shape_eta(exp(.05), xi.max = xm) else .05
     inits[1:2] <- c(log(mean(likdata$y[,1])), xi0)
@@ -2076,10 +2079,12 @@ gams$ngam <- length(formula)
 gams$hessian.rank <- c(rank = VpVc$hessian$rank, npar = VpVc$hessian$npar)
 if (converged)
   .warn_singular_hessian(VpVc$hessian, gams, family)
-## A DEGPD fit in the non-regular corner of its bounded-tail case (.degpd_nonregular):
+## A DEGPD fit in the non-regular corner of its bounded-tail case (.degpd_nonregular),
+## or a continuous EGPD fit that ran into xi <= -1 (.egpd_nonregular):
 ## recorded in `nonregular`, in the convergence report, by print() and summary(), and
 ## warned about, whatever the optimiser's code; confint() gives no Wald interval.
-gams$nonregular <- .degpd_nonregular(gams)
+gams$nonregular <- if (identical(as.vector(family), "egpd")) .egpd_nonregular(gams) else
+  .degpd_nonregular(gams)
 if (!is.null(gams$nonregular)) {
   gams$convergence.report <- paste0(gams$convergence.report,
                                     if (nzchar(gams$convergence.report)) "; ",
@@ -2197,7 +2202,7 @@ return(gams)
         stop(sprintf("fixed$%s must be strictly between zero and one", nm), call. = FALSE)
       shifted <- nms[i] == "lxi" && xi.min != 0
       if (shifted && v <= xi.min)
-        stop(sprintf("fixed$%s must exceed degpd.args$xi.min = %g", nm, xi.min), call. = FALSE)
+        stop(sprintf("fixed$%s must exceed the lower shape bound xi.min = %g", nm, xi.min), call. = FALSE)
       if (!shifted && link == "log" && v <= 0)
         stop(sprintf("fixed$%s must be positive (it is fitted on the log scale)", nm),
              call. = FALSE)
