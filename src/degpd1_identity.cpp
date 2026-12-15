@@ -570,6 +570,38 @@ template<class T> T nll1(double y, const T& ls, const T& xi, const T& lk) {
 } // namespace m1k
 
 // ---------------------------------------------------------------------------
+// Continuous EGPD model 1 (G(u) = u^kappa), the same baseline as m1k: one templated
+// NLL whose value (Jet<0>), gradient and Hessian (Jet<3>) and third and fourth
+// derivatives (Tay4) are derivatives of one numerical expression (egpd1d0, egpd1d12,
+// egpd1d34). With S0 the GPD survival and H = 1 - S0 at y > 0,
+//   -log f(y) = log sigma - (1 + xi) log S0 - log kappa - (kappa - 1) log H,
+// since the GPD density is S0/(sigma (1 + xi y/sigma)) and log(1 + xi y/sigma) =
+// -xi log S0. m1k::point supplies log S0 and log H: continuous through xi = 0
+// (log1p(z)/z), with log H kept separate from log(y/sigma) as y/sigma -> 0, the gap
+// 1 + xi y/sigma next to the xi < 0 endpoint taken from the fused residual, and S0
+// formed there as an exact-binomial power of the gap, so no derivative is the
+// difference of large terms. These replace the generated closed forms (which
+// cancelled near xi = 0, as y/sigma -> 0, in the far tail and next to the endpoint)
+// and the predictor-scale stencils of d34.
+//
+// y = 0 is the lower end of the support: the density there is 1/sigma for kappa = 1
+// and 0 or unbounded otherwise, as before. A y at or beyond the endpoint (y >= M =
+// sigma/|xi|), a negative or non-finite y, or predictors the kernel cannot evaluate
+// give NLL +Inf, never a finite penalty, and zero derivatives.
+namespace c1k {
+template<class T> T nll1(double y, const T& ls, const T& xi, const T& lk) {
+  if (!(y >= 0.0) || !std::isfinite(y)) return T(R_PosInf);
+  if (!std::isfinite(ls.v) || !std::isfinite(xi.v) || !std::isfinite(lk.v)) return T(R_PosInf);
+  if (y == 0.0) return (lk.v == 0.0) ? ls : T(R_PosInf);
+  m1k::Point<T> P = m1k::point(y, ls, xi);
+  if (P.kind != 1) return T(R_PosInf);
+  T f = ls - (1.0 + xi) * P.e - lk - jexpm1(lk) * P.lh;
+  if (std::isnan(f.v)) return T(R_PosInf);
+  return f;
+}
+} // namespace c1k
+
+// ---------------------------------------------------------------------------
 // Model 1 with the endpoint itself as a parameter (degpd_endpoint()). The baseline
 // is S0(z) = (1 - z/M)^a with a = -1/xi and sigma = M/a, and the endpoint is held
 // as M = B + d: B an integer (the largest count m, or m + 1) and d a gap
@@ -1222,6 +1254,41 @@ Rcpp::NumericVector degpd6_logpmf_cpp(const Rcpp::NumericVector& y,
     Jet<0> lp(std::log(prob[i])), lq(std::log1p(-prob[i]));
     out[i] = m1k::cell_logp_mix(m1k::cell_base(yi, ls, x, sigma[i]), Jet<0>(std::log(kappa[i])),
                                 Jet<0>(std::log(delta[i])), Jet<0>(delta[i] - kappa[i]), lp, lq).v;
+  }
+  return out;
+}
+
+// Continuous EGPD model 1 (c1k::nll1) in the predictors (log psi, xi, log kappa), for
+// egpd1d0, egpd1d12 and egpd1d34 (src/egpd.cpp). what = 0: the NLL of each row (one
+// column); 1: the gradient, then the Hessian's upper triangle by row (9 columns);
+// 2: the 10 third and then the 15 fourth derivatives in graded lexicographic order
+// (25 columns). A row with no density (NLL +Inf) has zero derivatives.
+arma::mat egpd1_cont_eval(const Rcpp::List& pars, const std::vector<arma::mat>& X,
+                          const arma::vec& y, const arma::uvec& dupid, int dcate,
+                          const Rcpp::List& offsets, int what) {
+  arma::mat eta = predictors(pars, X, dupid, dcate, offsets);
+  const int nc = what == 0 ? 1 : (what == 1 ? 9 : 25);
+  arma::mat out(y.n_elem, nc, arma::fill::zeros);
+  static const double fact[5] = {1, 1, 2, 6, 24};
+  const Tay4Index& I = tay4_index();
+  for (unsigned r = 0; r < y.n_elem; ++r) {
+    if (what == 0) {
+      out(r, 0) = c1k::nll1(y[r], Jet<0>(eta(r, 0)), Jet<0>(eta(r, 1)), Jet<0>(eta(r, 2))).v;
+    } else if (what == 1) {
+      Jet<3> f = c1k::nll1(y[r], variable<3>(eta(r, 0), 0), variable<3>(eta(r, 1), 1),
+                           variable<3>(eta(r, 2), 2));
+      if (!std::isfinite(f.v)) continue;
+      int c = 0;
+      for (int i = 0; i < 3; ++i) out(r, c++) = f.g[i];
+      for (int i = 0; i < 3; ++i)
+        for (int j = i; j < 3; ++j) out(r, c++) = f.h[i][j];
+    } else {
+      Tay4 f = c1k::nll1(y[r], tay4_variable(eta(r, 0), 0), tay4_variable(eta(r, 1), 1),
+                         tay4_variable(eta(r, 2), 2));
+      if (!std::isfinite(f.v)) continue;
+      for (int k = I.first[3]; k < 34; ++k)
+        out(r, k - I.first[3]) = f.c[k] * fact[I.e[k][0]] * fact[I.e[k][1]] * fact[I.e[k][2]];
+    }
   }
   return out;
 }

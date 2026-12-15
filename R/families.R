@@ -68,6 +68,15 @@
     } else {
       stop("egpd$m must be 1, 2, 3, 4, 5, or 6.")
     }
+    ## egpd.args$xi.min: the shape bounded below through the shifted log link
+    ## xi = xi.min + exp(eta) (validated in egpd()). The identity-link kernels evaluate
+    ## the likelihood, with the shape derivatives mapped to eta by the chain rule, as
+    ## for degpd.args$xi.min (.degpd_shift_fns).
+    if (!is.null(egpd$xi.min)) {
+      lik.fns <- .degpd_shift_fns(lik.fns, as.numeric(egpd$xi.min))
+      nms[2] <- "lxi"
+      nms2[2] <- "logshape"
+    }
   } else if (family == "degpd") {
     if (is.null(degpd$m))
       degpd$m <- 1

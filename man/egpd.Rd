@@ -136,7 +136,27 @@ sample before grouping, so compaction preserves their multiplicities
 in sample-dependent transformations. Defaults to \code{FALSE}. For custom likelihoods see
 the observation map under \code{custom.fns}.}
 
-\item{egpd.args}{a list of arguments for EGPD family (e.g., m=1)}
+\item{egpd.args}{a list of arguments for the continuous EGPD family. \code{m} selects
+the G-function (model 1-6, default 1). The shape \eqn{\xi} has an identity link and
+is unbounded by default. \code{xi.min} bounds it below instead, through the shifted
+log link \eqn{\xi = \texttt{xi.min} + \exp(\eta)}, as \code{degpd.args$xi.min} does
+for the DEGPD. With \eqn{\xi < -1} the continuous likelihood is unbounded: the
+GPD density is infinite at its upper support endpoint \eqn{\sigma/|\xi|}, which a
+free scale (or, for every data set, an intercept-only fit) can put on the largest
+observation, and a free fit can run there (see \code{nonregular}).
+\code{xi.min = -0.5} keeps the fit in the range where maximum likelihood is
+regular, and any bound above -1 keeps the likelihood bounded. A shape that runs
+onto the bound (the likelihood still rising there) is reported on a plateau of the
+link (see \code{plateau}). The bound applies to every carrier and must be a finite
+number; the shape's linear predictor is then named \code{logshape}, and
+\code{predict()}, \code{confint()} and \code{fixed} use the natural shape
+(\code{fixed} values must exceed \code{xi.min}). It has no analytic third
+derivatives, so smoothing parameters are selected with finite-difference REML
+derivatives. Model 1's objective and its first to fourth derivatives come from one
+exact kernel (fourth-order automatic differentiation), accurate near \eqn{\xi = 0},
+as \eqn{y/\sigma \to 0}, next to the endpoint and for large \eqn{\kappa}. For every
+carrier an observation at or beyond the endpoint has density zero: the objective
+is \code{+Inf}, not a finite penalty.}
 
 \item{degpd.args}{a list of arguments for the DEGPD family. \code{m} selects the
 G-function (model 1-6, default 1). \code{xi.max} (default \code{Inf}) caps the
@@ -318,6 +338,30 @@ whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
   \code{fixed} are fitted once, and every start fits the same data, including the
   same \code{maxdata} and \code{maxspline} subsamples.
 
+  Where the shape may be negative -- the continuous EGPD under its default identity
+  link, or with \code{egpd.args$xi.min} below -0.25, and the DEGPD under
+  \code{degpd.args$link = "identity"} or with \code{degpd.args$xi.min} below -0.25 --
+  three bounded-tail starts are added: \eqn{\xi = -0.25}, with the scale putting the
+  support endpoint \eqn{\sigma/|\xi|} at 1.5 times the largest observation (for
+  counts, the largest count plus one), combined with the two fills above and a sharp
+  carrier (\eqn{\log\kappa = \log 8}; for continuous model 2 on \eqn{\kappa_1}
+  only), mapped onto the shifted log link under a bound. With smooth terms there is
+  also a staged start (when the shape can be 0): the model is fitted with the shape
+  held at 0, and the shape is then freed from that fit's coefficients and smoothing
+  parameters (\code{options(egpd.degpd.staged = "auto")} runs it only when no other
+  start reached a regular fit, \code{"never"} skips it). A converged fit in the
+  non-regular corner (see \code{nonregular}) is returned only when no start
+  reached a regular fit, with a warning. For the continuous EGPD, whose likelihood
+  is unbounded for \eqn{\xi < -1} on any data, a regular fit is at best a local
+  maximum: when some starts ran into that corner and the regular fit returned has a
+  parameter on a plateau of its link (see \code{plateau}), the likelihood is rising
+  towards the corner, and a warning of class \code{"egpd_nonregular_starts"} says so
+  and recommends \code{egpd.args$xi.min}. On \code{\link{malaria_colombia}} (smooth scale), for
+  example, every start freed from a fit at a fixed shape in \eqn{[-0.5, 0]} runs to
+  \eqn{\xi = -1}, while the best regular fit has \eqn{\xi = 0.09} and a
+  log-likelihood about 27 units below that of the fit with
+  \code{xi.min = -0.5}, whose shape stays on the bound.
+
   For a penalised \code{"gwaring"} model without a sandwich adjustment,
   the marginal (intercept-only) prefit is compared with the raw default
   start (\eqn{k = 1}, \eqn{\rho = 2.5}) and six shape starts
@@ -486,6 +530,18 @@ An object of class \code{egpd}. Among its components, \code{logLik} is
   appended to \code{convergence.report}, \code{print()} and \code{summary()} add a
   note, \code{confint(method = "wald")} returns \code{NA}, and \code{restarts}
   prefers any regular converged fit.
+
+  For the continuous EGPD (family \code{"egpd"}, either shape link) \code{nonregular}
+  flags a fit that ran into the corner \eqn{\xi \le -1}, where the likelihood is
+  unbounded (the density is infinite at the upper support endpoint
+  \eqn{\sigma/|\xi|}, which the fit puts on an observation): the fitted shape is at
+  or below \eqn{-0.99}, or a row with \eqn{\xi < -1} has its endpoint within a
+  relative gap \eqn{1 + \xi y/\sigma \le 10^{-3}} of its observation. The list then
+  has the \code{reasons}, the pinned \code{rows}, the \code{endpoint.gap} and
+  \code{relative.gap} of the closest row, the range of the fitted \code{shape} and a
+  \code{message} recommending a lower bound \code{egpd.args$xi.min} (-0.5 for
+  regular inference; any value above -1 keeps the likelihood bounded). The warning,
+  convergence report, notes and \code{NA} Wald intervals are as for the DEGPD.
 
   \code{endpoint.margin} describes the same distance for every DEGPD fit (families
   \code{"degpd"}, \code{"ztdegpd"} and \code{"zidegpd"}, any shape link), and is

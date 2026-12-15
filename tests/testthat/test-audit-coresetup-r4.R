@@ -492,7 +492,9 @@ test_that("VA-19: continuous EGPD fits are restarted by default", {
     real(...)
   }, .package = "egpd")
   g <- egpd(list(y ~ s(x, k = 6), ~1, ~1), d1, family = "egpd")
-  expect_equal(calls, 5)
+  ## five positive-shape starts, three bounded-tail starts (xi = -0.25) and the staged
+  ## start (a fit at xi = 0, then the shape freed)
+  expect_equal(calls, 10)
   calls <- 0
   g0 <- egpd(list(y ~ s(x, k = 6), ~1, ~1), d1, family = "egpd", restarts = FALSE)
   expect_equal(calls, 1)
@@ -502,5 +504,6 @@ test_that("VA-19: continuous EGPD fits are restarted by default", {
   ## starts that differ only in a parameter held by `fixed` are fitted once
   calls <- 0
   gf <- egpd(list(y ~ s(x, k = 6), ~1, ~1), d1, family = "egpd", fixed = list(kappa = 1.5))
-  expect_equal(calls, 3)
+  ## three distinct positive-shape starts, one bounded-tail start, and the staged start
+  expect_equal(calls, 6)
 })

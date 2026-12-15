@@ -164,7 +164,10 @@ test_that("R2-2: continuous EGPD d12 and d34 guard out-of-support and y = 0 clea
     d0_fn <- get(paste0(".egpd", m, ".d0"), asNamespace("egpd"))
     d12_fn <- get(paste0(".egpd", m, ".d12"), asNamespace("egpd"))
 
-    expect_equal(d0_fn(b, ld), d0_fn(b, ld_in) + 3 * 1e20, tolerance = 1e-12)
+    ## an observation out of the support makes the sample impossible: +Inf, not a
+    ## finite penalty per row
+    expect_identical(d0_fn(b, ld), Inf)
+    expect_true(is.finite(d0_fn(b, ld_in)))
     M12 <- d12_fn(b, ld)
     expect_true(all(is.finite(M12)), info = paste("d12 finite OOS m=", m))
     expect_equal(M12[!in_sup, , drop = FALSE],
@@ -196,9 +199,9 @@ test_that("R2-2: continuous EGPD d12 and d34 guard out-of-support and y = 0 clea
     expect_equal(egpd:::.egpd1.d0(b1, ld1), log(2.5))
     expect_equal(as.numeric(egpd:::.egpd1.d12(b1, ld1)), c(1, rep(0, 8)))
     expect_equal(as.numeric(egpd:::.egpd1.d34(b1, ld1)), rep(0, 25))
-    # m = 1, kappa != 1 -> clean penalty 1e20, zero derivatives, never NaN
+    # m = 1, kappa != 1 -> +Inf (zero or unbounded density), zero derivatives, never NaN
     for (lk in c(log(0.5), log(2.0))) {
-      expect_equal(egpd:::.egpd1.d0(c(log(2.5), xi, lk), ld1), 1e20)
+      expect_equal(egpd:::.egpd1.d0(c(log(2.5), xi, lk), ld1), Inf)
       expect_equal(as.numeric(egpd:::.egpd1.d12(c(log(2.5), xi, lk), ld1)), rep(0, 9))
       expect_equal(as.numeric(egpd:::.egpd1.d34(c(log(2.5), xi, lk), ld1)), rep(0, 25))
     }
@@ -216,13 +219,13 @@ test_that("R2-2: continuous EGPD d12 and d34 guard out-of-support and y = 0 clea
     expect_true(all(is.finite(got2_34)))
     expect_equal(got2_34[35], p_prob * q_prob * (1 - 2 * p_prob), tolerance = 1e-14)
     expect_equal(got2_34[105], p_prob * q_prob * (1 - 6 * p_prob * q_prob), tolerance = 1e-14)
-    # m = 2, kappa1 != 1 -> penalty
-    expect_equal(egpd:::.egpd2.d0(c(log(2.5), xi, 0.3, log(0.8), lp_val), ld2), 1e20)
+    # m = 2, kappa1 != 1 -> +Inf
+    expect_equal(egpd:::.egpd2.d0(c(log(2.5), xi, 0.3, log(0.8), lp_val), ld2), Inf)
     expect_equal(as.numeric(egpd:::.egpd2.d12(c(log(2.5), xi, 0.3, log(0.8), lp_val), ld2)), rep(0, 20))
 
-    # m = 3 -> g3(0) = 0 -> penalty 1e20 and zero derivatives
+    # m = 3 -> g3(0) = 0 -> +Inf and zero derivatives
     ld3 <- r2_likdata(0, 3L)
-    expect_equal(egpd:::.egpd3.d0(c(log(2.5), xi, 0.3), ld3), 1e20)
+    expect_equal(egpd:::.egpd3.d0(c(log(2.5), xi, 0.3), ld3), Inf)
     expect_equal(as.numeric(egpd:::.egpd3.d12(c(log(2.5), xi, 0.3), ld3)), rep(0, 9))
     expect_equal(as.numeric(egpd:::.egpd3.d34(c(log(2.5), xi, 0.3), ld3)), rep(0, 25))
 
@@ -237,8 +240,8 @@ test_that("R2-2: continuous EGPD d12 and d34 guard out-of-support and y = 0 clea
     got4_34 <- as.numeric(egpd:::.egpd4.d34(b4, ld4))
     expect_equal(got4_34[17], -0.5 * q_d * (1 - q_d) * (1 - 2 * q_d), tolerance = 1e-14)
     expect_equal(got4_34[51], -0.5 * q_d * (1 - q_d) * (1 - 6 * q_d * (1 - q_d)), tolerance = 1e-14)
-    # m = 4, kappa != 1 -> penalty
-    expect_equal(egpd:::.egpd4.d0(c(log(2.5), xi, 0.6, log(2)), ld4), 1e20)
+    # m = 4, kappa != 1 -> +Inf
+    expect_equal(egpd:::.egpd4.d0(c(log(2.5), xi, 0.6, log(2)), ld4), Inf)
     expect_equal(as.numeric(egpd:::.egpd4.d12(c(log(2.5), xi, 0.6, log(2)), ld4)), rep(0, 14))
     expect_equal(as.numeric(egpd:::.egpd4.d34(c(log(2.5), xi, 0.6, log(2)), ld4)), rep(0, 55))
 

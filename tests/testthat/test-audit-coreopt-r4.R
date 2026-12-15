@@ -330,14 +330,22 @@ test_that("VA-10: EGPD fits that end on the xi < -1 singularity report non-conve
   xs <- runif(50)
   ds <- data.frame(y = regpd(50, sigma = exp(0.5 + 0.6 * sin(2 * pi * xs)), xi = 0.15, kappa = 1.5,
                              type = 1), x = xs)
+  ## the default start runs into the corner; the bounded-tail starts that `restarts`
+  ## now tries for the continuous EGPD reach a regular fit (xi = -0.75)
   expect_warning(fit <- suppressMessages(egpd(list(y ~ s(x, k = 6), ~1, ~ s(x, k = 5)), data = ds,
-                                              family = "egpd")),
+                                              family = "egpd", restarts = FALSE)),
                  class = "egpd_nonconvergence")
   expect_lt(min(fit[[2]]$fitted), -1)
   expect_lt(va10_zmin(fit, ds$y), 1e-8)
   expect_equal(fit$convergence, 3L)
   expect_true(is.na(fit$logLik))
   expect_match(fit$convergence.report, "at the returned smoothing parameters")
+  expect_false(is.null(fit$nonregular))
+  fr <- suppressMessages(egpd(list(y ~ s(x, k = 6), ~1, ~ s(x, k = 5)), data = ds, family = "egpd"))
+  expect_equal(fr$convergence, 0L)
+  expect_null(fr$nonregular)
+  expect_gt(min(fr[[2]]$fitted), -1)
+  expect_true(is.finite(fr$logLik))
 
   ## a regular fit of the same design is unaffected
   set.seed(3)

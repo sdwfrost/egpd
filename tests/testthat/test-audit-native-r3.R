@@ -315,7 +315,7 @@ test_that("N3: model 6 with kappa = Inf returns the out-of-support row promptly"
   elapsed <- system.time({
     for (lk in c(709.8, 710, 800)) for (yy in c(0, 1e-6, 7)) for (xi in c(0.3, 1e-5)) {
       ld <- r3_ld(c(0, xi, lk), yy)
-      expect_equal(fns$d0(rep(0, 3), ld), 1e20)
+      expect_identical(fns$d0(rep(0, 3), ld), Inf)
       expect_equal(unname(fns$d120(rep(0, 3), ld)[1, ]), rep(0, 9))
     }
   })[["elapsed"]]

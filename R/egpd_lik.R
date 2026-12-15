@@ -1,12 +1,18 @@
 ## Continuous EGPD negative log-likelihood functions
 ## Adapted from evgam by Ben Youngman
-## Native continuous objectives use the exponential limit at xi=0. Where the
-## generated closed-form derivatives are unreliable (xi near 0, y/sigma near 0,
-## delta * A near 0 for carriers 3/4) or overflow (e.g. next to the xi < 0
-## endpoint), d12 uses exact forward-mode derivatives of that same objective,
+## Model 1's objective, gradient/Hessian (d12) and third/fourth derivatives (d34) are
+## forward-mode AD of one templated kernel (c1k::nll1 in src/degpd1_identity.cpp),
+## exact through xi = 0, as y/sigma -> 0, next to the xi < 0 endpoint and far in the
+## tail. For the other carriers the native continuous objectives use the exponential
+## limit at xi=0. Where the generated closed-form derivatives are unreliable (xi near 0,
+## y/sigma near 0, delta * A near 0 for carriers 3/4) or overflow (e.g. next to the
+## xi < 0 endpoint), d12 uses exact forward-mode derivatives of that same objective,
 ## and d34 (where available) uses predictor-scale stencils kept inside the support.
 ## Carrier-3 d34 rows next to the endpoint or far in the tail instead combine the
 ## carrier-1 forms (the GPD part) with exact derivatives of the carrier's delta term.
+## Every carrier gives an observation at or beyond the endpoint the objective +Inf
+## (density zero) and zero derivatives. egpd.args$xi.min wraps these in the shifted
+## log shape link (.degpd_shift_fns).
 
 ## model 1 ##
 

@@ -44,6 +44,57 @@
   1e34 (relatively) off near the endpoint and lost accuracy for small `|xi|`.
   The availability gates for these derivatives are unchanged.
 
+### Continuous EGPD (`family = "egpd"`)
+
+* Model 1's native objective, gradient, Hessian and third/fourth derivatives
+  are forward-mode automatic derivatives of one kernel, sharing the DEGPD
+  survival and power forms (fused endpoint gap, `log S0` kept separately,
+  series through `xi = 0`). They replace the generated closed forms and the
+  predictor-scale stencils. Against 700-bit references (shape near 0 down to
+  1e-12, endpoint gaps down to 1e-12 for `xi` from -0.25 to -1.5, `y/sigma`
+  down to 1e-8, `kappa` from 1e-3 to 1e6) the largest relative errors fell
+  from 4.4e-8 to 1.0e-15 (gradient), 8.9e-8 to 7.0e-14 (Hessian), 2.7e-4 to
+  1.0e-13 (third) and 2.7e-3 to 6.3e-13 (fourth derivatives). Fits with a
+  positive shape are unchanged to 3e-8 in log-likelihood and 1.4e-9 in REML.
+
+* An observation at or beyond the support endpoint `sigma/|xi|` now has
+  native negative log-likelihood `+Inf` (and zero derivatives) for all six
+  carriers, as for the DEGPD, instead of the finite penalty `1e20`, and the
+  sample NLL is `+Inf` rather than `k * 1e20`. Code that tested a continuous
+  objective against `1e20` should test `is.finite()` instead.
+
+* `egpd.args$xi.min` bounds the continuous shape from below through the
+  shifted log link `xi = xi.min + exp(eta)`, for all six carriers (the shape
+  coefficients are then named `logshape`). It was silently ignored before.
+  The continuous likelihood is unbounded for `xi < -1` on any data (the
+  density is infinite at an endpoint placed on the largest observation), so
+  any `xi.min` above -1 keeps it bounded; -0.5 gives regular inference.
+  Smoothing parameters use finite-difference REML derivatives. On
+  `malaria_colombia` (smooth scale) `xi.min = -0.5` gives log-likelihood
+  -1008.71 with the shape on the bound, matching the fit at fixed
+  `xi = -0.5`; `xi.min = -0.9` gives -1002.58.
+
+* With `restarts = TRUE`, continuous fits also try the bounded-tail starts
+  (`xi = -0.25`, endpoint at 1.5 times the largest observation) and, with
+  smooths, the staged start that frees the shape from a fit at `xi = 0`.
+  Fits in the corner `xi <= -1` are flagged in the new `nonregular`
+  component (shape at or below -0.99, or an endpoint within a relative gap
+  1e-3 of an observation with `xi < -1`), with a warning of class
+  `"egpd_nonregular"` recommending `xi.min`, and `NA` Wald intervals;
+  `restarts` prefers regular fits. When some starts reached the corner and
+  the regular fit returned has a parameter on a link plateau, a warning of
+  class `"egpd_nonregular_starts"` says the likelihood is rising towards
+  `xi = -1`: on `malaria_colombia` the free fit (xi = 0.094, kappa 7e11,
+  log-likelihood -1035.35) is a local maximum 27 units below the bounded
+  fit. Continuous fits with restarts take about 1.5 times as long
+  (intercept-only) to 1.75 times (smooth scale).
+  On a simulation grid of 1120 model-1 datasets (`xi` from -0.9 to 0.5,
+  `kappa` from 0.5 to 50, n = 100 and 500, intercept-only and smooth scale),
+  intercept-only free fits that missed the best regular fit found by a dense
+  multi-start (all by ending at `xi <= -1`) fell from 2.4% to none, and fits returned in the corner while
+  a regular fit exists fell from 27 to 2; the median fit took 1.25 times as
+  long.
+
 ### Model fitting (`egpd()`)
 
 * With `restarts = TRUE` and the identity shape link, DEGPD fits also try
