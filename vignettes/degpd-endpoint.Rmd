@@ -1,0 +1,433 @@
+---
+title: "Bounded-Tail Discrete EGPDs: Exact Endpoints and Their Knots"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Bounded-Tail Discrete EGPDs: Exact Endpoints and Their Knots}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4.5
+)
+```
+
+```{r load, message = FALSE}
+library(egpd)
+bench <- readRDS("degpd-endpoint-benchmark.rds")
+cover <- readRDS("degpd-endpoint-coverage.rds")
+real <- readRDS("degpd-endpoint-realdata.rds")
+fmt <- function(x, d = 3) formatC(x, digits = d, format = "fg", flag = "#")
+```
+
+A discrete EGPD with a negative shape has a finite largest count. This vignette
+explains what that does to the likelihood, what changed in how egpd evaluates it,
+how `degpd_endpoint()` fits such models exactly, how to read its diagnostics, and
+why we recommend restricting the shape for inference. The slow computations (a
+benchmark of several thousand fits, a coverage study and real-data fits) were run by
+the scripts in `vignettes/precompute/` of the package source; their summaries are
+loaded above.
+
+## The bounded tail and its knots
+
+For the continuous baseline GPD with scale $\sigma$ and shape $\xi < 0$ write
+$M = -\sigma/\xi$ (the upper endpoint) and $a = -1/\xi$, so $\sigma = M/a$. The
+baseline survival is $S_0(z) = (1 - z/M)_+^a$ and, for model 1
+(`ddiscegpd(type = 1)`, $G(u) = u^\kappa$), $S(z) = 1 - \{1 - S_0(z)\}^\kappa$. The
+count $Y = \lfloor Z \rfloor$ has $P(Y \ge y) = S(y)$, and its largest value is
+$N = \lceil M \rceil - 1$, also when $M$ is an integer:
+
+```{r support}
+## M = 4 exactly: counts 0..3, nothing at 4
+ddiscegpd(0:5, sigma = 2, xi = -0.5, kappa = 1.5)
+qdiscegpd(1, sigma = 2, xi = -0.5, kappa = 1.5)
+## M = 4.3: the top count 4 has probability S(4) = 1 - (1 - (0.3/4.3)^2)^1.5
+ddiscegpd(4, sigma = 4.3 / 2, xi = -0.5, kappa = 1.5)
+```
+
+As a function of $M$, a count $y$ is impossible for $M \le y$, is the top count for
+$y < M \le y + 1$ (log PMF $\log S(y)$), and is an interior cell for $M > y + 1$.
+The likelihood is continuous where a count changes role, at $M = y + 1$, but near
+that *knot* $S(y + 1) \approx \kappa\{(M - y - 1)/(y + 1)\}^a$, so its smoothness in
+$M$ depends on $a$:
+
+| shape | at a knot $M = y + 1$ |
+|---|---|
+| $a < 1$ ($\xi < -1$) | one-sided derivative infinite; not locally Lipschitz |
+| $a = 1$ | kink (gradient jump $\kappa/S(y)$ in $\log M$) |
+| $1 < a < 2$ | continuous gradient, infinite one-sided curvature |
+| $a = 2$ | Hessian jump |
+| $a > 2$ | continuous gradient and Hessian |
+
+So Newton steps, inverse-Hessian standard errors and REML (Laplace) smoothing
+selection are all unjustified at a knot when $a \le 2$, and for $a < 1$ the
+likelihood is "sticky": with a flexible scale, a fit can pin the endpoint of many
+rows exactly at $y_i + 1$. These formulas are checked symbolically by the script
+`verify_degpd_endpoint_sympy.py` of the package source.
+
+## What changed
+
+* **Impossible counts are impossible.** A count at or beyond the endpoint used to
+  get the finite penalty `1e20` in the native objectives. Its probability is now
+  exactly zero: the native negative log-likelihood is `+Inf` for every carrier and
+  both shape links, and a sample containing such a count has objective `+Inf`.
+  Optimisers already treated non-finite objectives as infeasible, so fits do not
+  change. **Migration:** code that compared a DEGPD objective with `1e20` (for
+  example `nll >= 1e20` to detect infeasibility) should test `!is.finite(nll)`.
+  Non-finite predictors and overflowing `kappa` keep the `1e20` sentinel.
+* **Exact kernels.** Model 1 and model 2 (type 6) evaluate each cell as
+  $P(Y = y) = F(y + 1)^\kappa\{1 - e^{-\kappa w}\}$ with
+  $w = \log\{F(y + 1)/F(y)\}$ from the survival ratio
+  $\{1 - 1/(M - y)\}^a$, so no two rounded tail probabilities are differenced, the
+  top count uses $S(y)$ alone, and nothing is floored. The baseline log survival
+  $-\log(1 + \xi z/\sigma)/\xi$ is a series through $\xi = 0$, so the objective is not
+  flattened near zero shape. Gradients and Hessians next to a knot are exact powers
+  (they were wrong when $M$ was within rounding of an integer), and model 1 third and
+  fourth derivatives come from automatic differentiation of the same kernel.
+* **Tests.** Kernels are compared with 400-bit `Rmpfr` references; normalisation,
+  exact zero mass beyond $N$, CDF/survival consistency, monotone quantiles and
+  simulation frequencies are checked on the grid used below, as are the
+  zero-inflated versions (a log-add-exp at zero, $(1 - \pi) P(y)$ above it).
+
+## A common endpoint: `degpd_endpoint()`
+
+With $m$ the largest count and an endpoint common to all rows, the observed
+likelihood has exactly one knot, at $M = m + 1$. `degpd_endpoint()` writes the
+model in $(M, \log a, \log\kappa)$, with covariates allowed in $\log a$ and
+$\log\kappa$, and fits three candidates with the same objective: $m < M < m + 1$,
+$M > m + 1$, and $M = m + 1$ exactly (coefficients re-optimised there). The gap
+$M - m$ or $M - m - 1$ is passed to the kernel as its own coordinate, so rounding of
+$M$ never moves the support.
+
+```{r common-fit}
+set.seed(11)
+d <- data.frame(y = rdiscegpd(300, sigma = 10.9 / 0.8, xi = -1 / 0.8, kappa = 1, type = 1))
+max(d$y)
+fit <- degpd_endpoint(list(la = y ~ 1, lkappa = ~ 1), d)
+fit
+```
+
+How to read it:
+
+* **Candidates and the optimizer branch.** `fit$candidates` lists the three
+  candidates with their penalised log-likelihoods; `fit$selected$candidate` is the
+  branch chosen (`below`, `knot` or `above`). Candidates are compared on one
+  objective, so a knot solution is chosen only if it really is best.
+* **Knot diagnostics.** `fit$knot` gives the left and right derivatives in $M$
+  (a maximum at the knot needs left $\ge 0$ and right $\le 0$), the one-sided
+  profile increments at $m + 1 \pm h$, the range of $a$ at the top count and the
+  regularity class from the table above.
+* **Support slack.** `fit$selected$gap` is the exact distance of $M$ from $m$ (below
+  the knot) or $m + 1$ (above).
+* **Limiting solutions.** `fit$limits` reports whether either side is still
+  improving at $M \to m^+$ or $M \to \infty$ (with $M/a$ fixed this is the
+  exponential, $\xi = 0$, limit). If a limit beats every attained candidate,
+  `fit$selected$attained` is `FALSE` and the notes say so: there is no finite
+  estimate to report.
+* **Comparators.** `fit$comparison` evaluates the $\xi = 0$, positive-shape and
+  signed-shape `egpd()` fits on the same objective, so a bounded tail is only
+  claimed when it beats them.
+* **Uncertainty flags.** No standard errors are reported. Profile-likelihood
+  intervals for $M$ come from `confint()`:
+
+```{r common-ci}
+ci <- confint(fit)
+ci
+```
+
+The interval is $\{M: 2(\hat\ell - \ell_p(M)) \le c\}$, walked outwards from the
+estimate and across the knot as an explicit point. Its flags say whether the lower
+bound reaches the feasibility boundary $m^+$, whether the upper bound is unbounded
+(the exponential limit is inside the set), whether the knot lies inside, and whether
+the set is disconnected. `calibration = "bootstrap"` replaces the $\chi^2_1$ value by
+a parametric-bootstrap quantile with full refits, failed refits counted as exceeding
+it.
+
+### Calibration at and near integer endpoints
+
+```{r coverage-table}
+cv <- cover$summary
+cv$calibration <- ifelse(cv$calibration == "chisq", "chi-squared(1)", "bootstrap")
+cv$M <- format(cv$M, drop0trailing = TRUE)
+knitr::kable(cv[, c("calibration", "a", "M", "reps", "failed", "coverage", "mc.se",
+                    "at.knot", "lower.boundary", "median.length", "median.crit")],
+             digits = 3, row.names = FALSE,
+             caption = paste0("Coverage of nominal 95% profile intervals for M (n = ", cover$n,
+                              ", kappa = 1). Failed replicates count as not covering."))
+```
+
+```{r coverage-text, echo = FALSE}
+chi <- cv[cv$calibration == "chi-squared(1)", ]
+bt <- cv[cv$calibration == "bootstrap", ]
+```
+
+With the $\chi^2_1$ value the coverage ranged from `r fmt(min(chi$coverage), 2)` to
+`r fmt(max(chi$coverage), 2)` over the `r nrow(chi)` scenarios (Monte Carlo standard
+errors about 0.01); the bootstrap calibration (`r cover$nboot` refits per replicate)
+gave `r fmt(min(bt$coverage), 2)` to `r fmt(max(bt$coverage), 2)`. No fit or interval
+failed, and no interval reached the feasibility boundary or infinity. For $a = 0.8$
+the estimate was exactly at the knot in up to half of the replicates when the true
+endpoint is an integer or just above one, and the bootstrap critical value there
+(median `r fmt(bt$median.crit[bt$a == 0.8 & bt$M == "10"], 3)`) differs from 3.84;
+the likelihood-ratio statistic is not $\chi^2_1$ in general for this non-regular
+problem, but in these scenarios ($n = `r cover$n`$, $\kappa = 1$, $M$ near 10) the
+$\chi^2_1$ interval was close to nominal. That is evidence for these settings only:
+use the bootstrap calibration when the estimate is at the knot or $a < 1$ and the
+answer matters.
+
+## Covariate-dependent endpoints
+
+A formula `lM` gives every row its own endpoint, $\log M_i = X_i\beta$. Each row
+then has a knot on the hyperplane $X_i\beta = \log(y_i + 1)$, and the feasible region
+is $X_i\beta > \log y_i$ for $y_i > 0$. `degpd_endpoint()` uses an active-set solver:
+active knots are held exactly, damped Newton steps are taken in their null space,
+line searches stop before the first infeasible point and handle the knots they cross
+explicitly, one-sided multipliers decide which knots to release, and the result is
+probed in tangent, release and random directions.
+
+```{r activeset}
+set.seed(2)
+n <- 300
+x <- runif(n)
+y <- rdiscegpd(n, sigma = exp(log(15) + 0.8 * x) / 2.5, xi = -1 / 2.5, kappa = 1.5, type = 1)
+fit2 <- degpd_endpoint(list(lM = y ~ x, la = ~ 1, lkappa = ~ 1), data.frame(y = y, x = x))
+fit2
+```
+
+Here `fit2$active` lists the knots on which the solution sits (with their
+multipliers, the size of the derivative jump and whether the one-sided condition
+holds), `fit2$near.switch` and `fit2$near.feasibility` the rows close to a knot or
+to infeasibility (support slack is `fit2$params$slack` $= \log M_i - \log y_i$),
+`fit2$stationarity` the probe results, `fit2$exponential.ray` the $M \to \infty$
+check and `fit2$convergence$infeasible.evaluations` the number of objective
+evaluations at infeasible points (always zero by construction). With `la ~ 1` the
+model is the identity-link `egpd()` DEGPD with `lsigma` taking the `lM` formula,
+restricted to $\xi < 0$, so the two can be compared on one penalised objective.
+
+## Degenerate vertices when $a < 1$: a real example
+
+`malaria_colombia` holds national malaria counts for Colombia in 4-week bins
+(2013--2023; from Gutiérrez 2026, see `?malaria_colombia`). We fit
+`cases ~ s(t, k = 16) + s(season, bs = "cc", k = 8)` as the scale (or endpoint) with a
+constant shape, with the smoothing parameters of the `egpd()` fit held fixed so that
+every fit below maximises the same penalised log-likelihood.
+
+```{r malaria-code, eval = FALSE}
+kn <- list(season = c(0, 1))
+form <- cases ~ s(t, k = 16) + s(season, bs = "cc", k = 8)
+z <- egpd(list(lsigma = form, xi = ~ 1, lkappa = ~ 1), malaria_colombia, family = "degpd",
+          degpd.args = list(m = 1, link = "identity"), knots = kn, restarts = TRUE)
+fm <- list(lM = form, la = ~ 1, lkappa = ~ 1)
+fu <- degpd_endpoint(fm, malaria_colombia, sp = z$sp, knots = kn, method = "active-set",
+                     control = list(explore = 100, nrand = 40))
+fc <- degpd_endpoint(fm, malaria_colombia, sp = z$sp, knots = kn, method = "active-set",
+                     shape.restriction = "C2", control = list(explore = 100, nrand = 40))
+```
+
+```{r malaria-table}
+rt <- real$table
+knitr::kable(data.frame(
+  series = rt$series, n = rt$n, "egpd xi" = rt$egpd.xi,
+  "unrestricted: gain" = rt$unres.pen.logLik - rt$egpd.pen.logLik,
+  "unrestricted: a" = rt$unres.a, "rows at a knot" = rt$unres.active,
+  "C2: gain" = rt$C2.pen.logLik - rt$egpd.pen.logLik, "C2: a" = rt$C2.a,
+  "C2: rows at a knot" = rt$C2.active, check.names = FALSE),
+  digits = 3, row.names = FALSE,
+  caption = paste("Penalised log-likelihood gain over the signed-shape egpd() fit at the",
+                  "same smoothing parameters, for the unrestricted endpoint fit and the",
+                  "C2 fit (a > 2)."))
+```
+
+```{r malaria-numbers, echo = FALSE}
+mal <- real$fits$malaria
+```
+
+For malaria the signed-shape fit has $\hat\xi = `r fmt(mal$egpd$xi, 2)`$, but the
+unrestricted endpoint fit is `r fmt(mal$unrestricted$pen.logLik - mal$egpd$pen.logLik, 3)`
+higher in penalised log-likelihood, at $a = `r fmt(mal$unrestricted$a[1], 3)`$
+($\xi = `r fmt(mal$unrestricted$xi[1], 3)`$), with `r mal$unrestricted$n.active` rows
+exactly at their knot $M_i = y_i + 1$: the endpoint spline threads observed counts.
+This is a genuine maximum of a bounded likelihood (every probe direction lowers it),
+but it is an artefact of $\xi < -1$: with $a < 1$ every knot is sticky, the solution
+is a vertex of the hyperplane arrangement, different starts end at different vertices,
+and none of the usual inference applies.
+
+```{r malaria-figure, fig.cap = "Malaria counts (points), the unrestricted endpoint fit (solid; open circles mark rows at their knot) and the C2 fit (dashed)."}
+cu <- mal$curves
+plot(2013 + cu$t, cu$y, pch = 16, cex = 0.5, xlab = "year", ylab = "cases",
+     ylim = range(0, cu$y, cu$M.unrestricted, cu$M.C2))
+o <- order(cu$t)
+lines(2013 + cu$t[o], cu$M.unrestricted[o])
+lines(2013 + cu$t[o], cu$M.C2[o], lty = 2)
+k <- cu$side.unrestricted == "switch"
+points(2013 + cu$t[k], cu$y[k], cex = 1.2)
+```
+
+```{r c2-numbers, echo = FALSE}
+c2b <- sum(rt$C2.binding)
+```
+
+With `shape.restriction = "C2"` ($a > 2$, i.e. $\xi > -1/2$) the likelihood has
+continuous first and second derivatives at every knot, so no row is pinned: the C2
+fits have `r paste(rt$C2.active, collapse = ", ")` rows at a knot. But on all four
+series the restriction **binds** (`r c2b` of `r nrow(rt)` fits have
+`$restriction.binding` set): the fitted $a$ runs to its bound 2, i.e.
+$\hat\xi = -1/2$, and the restricted fit is the boundary of the restricted model.
+That is true even for Mexico and gonorrhoea, whose unrestricted optima are regular
+($a = `r fmt(rt$unres.a[rt$series == "MEXICO"], 3)`$ and
+$`r fmt(rt$unres.a[rt$series == "GONORRHEA"], 3)`$, both below 2), at a cost of
+`r fmt(rt$unres.pen.logLik[rt$series == "MEXICO"] - rt$C2.pen.logLik[rt$series == "MEXICO"], 3)`
+and `r fmt(rt$unres.pen.logLik[rt$series == "GONORRHEA"] - rt$C2.pen.logLik[rt$series == "GONORRHEA"], 3)`
+in penalised log-likelihood. For malaria the C2 fit is
+`r fmt(mal$C2$pen.logLik - mal$egpd$pen.logLik, 3)` *above* the signed-shape `egpd()`
+fit on the same objective: `egpd()` stopped at a positive-shape local optimum, while
+the bounded-tail branch it could have reached at $\xi = -1/2$ is better. (The other
+real series, OpenDengue Mexico and Philippines and Project Tycho gonorrhoea, are not
+shipped with the package; their fits were run by the same script.)
+
+**Recommendation.** Use the unrestricted endpoint fit as a diagnostic and a
+restricted fit for inference:
+
+* If the unrestricted fit reaches a vertex with $a < 1$ and rows pinned at their
+  knots (malaria, Philippines), it is an artefact of the bounded likelihood, not
+  evidence for an endpoint; do not report it.
+* For inference use `shape.restriction = "C2"` in `degpd_endpoint()` (or
+  `degpd.args = list(xi.min = -0.5)` in `egpd()`, the same bound on the signed shape),
+  where the likelihood is twice continuously differentiable and Newton, REML and
+  Hessian-based summaries are justified away from the bound. State the restriction.
+* When the restriction binds, as it did for all four series here, the data want a
+  shorter tail than C2 allows: report the fit as conditional on $\xi \ge -1/2$ (a
+  boundary estimate of the shape), and treat any claim about the endpoint itself as
+  model-dependent. The unrestricted fit's value and its active knots show how much is
+  at stake.
+
+## Benchmark
+
+The benchmark (`vignettes/precompute/degpd-endpoint-benchmark.R`) simulated
+`r bench$n.datasets` data sets from model 1: the factorial grid $\xi \in \{-2, -1,
+-0.75, -0.5, -0.25, -0.1, -0.01\}$, endpoint integer parts $\{5, 20, 100\}$,
+fractions $\{0, 10^{-4}, 0.01, 0.5, 0.99\}$, $\kappa \in \{0.25, 1, 5\}$,
+$n \in \{50, 200, 1000\}$ (two replicates per cell), plus $\xi \in \{0, 0.1\}$,
+knot-heavy samples ($a \le 1.25$ with $M$ just above an integer or just below the
+next), near-degenerate and all-zero samples, and three covariate designs (a common
+endpoint with $\log\kappa$ depending on $x$, a linear and a spline endpoint). Each
+was fitted by
+
+* `egpd`: `egpd()` with the identity shape link and restarts, with this version and
+  with the previous release (`egpd_baseline`);
+* `nm`: a multi-start Nelder--Mead reference on the signed parameterisation;
+* `profile`: `degpd_endpoint()` with a common endpoint;
+* `activeset`: `degpd_endpoint()` with an `lM` formula, and `C2` with
+  `shape.restriction = "C2"` (a different, restricted model);
+* `dense`: a dense profile in $M$ (about 570 grid points plus the knot, Brent
+  refinement), for the intercept-only designs.
+
+The objective gap is the best penalised log-likelihood found by any unrestricted
+method minus the method's own, evaluated with the exact kernel; for the $\xi < 0$
+fitters it is taken relative to the best $\xi < 0$ value (they cannot reach a
+positive shape). Invalid evaluations are objective evaluations at parameters under
+which the sample is impossible. Calibration uses held-out responses at the same
+covariates: the share of held-out counts the fit calls impossible, the median
+log-score excess over the true model, and the median ratio of fitted to true
+probability of exceeding the true 0.99 quantile.
+
+```{r bench-overall}
+ov <- bench$overall
+knitr::kable(ov[, c("method", "fits", "failed", "gap.median", "gap.gt.1e3", "gap.gt.1", "gap.max",
+                    "invalid.evals", "secs.median", "not.attained", "not.verified.local",
+                    "fits.calling.heldout.impossible", "logscore.excess", "exc99.ratio",
+                    "M.relerr.median", "M.abs.relerr.median")],
+             digits = 3, row.names = FALSE,
+             caption = paste("All designs, samples with a positive count. gap.gt.*: share of fits",
+                             "more than 1e-3 or 1 below the best; not.attained: limits reported",
+                             "(no finite estimate); not.verified.local: active-set fits whose probes",
+                             "did not confirm a local optimum; M.*: relative endpoint error for xi < 0."))
+```
+
+```{r bench-text, echo = FALSE}
+g <- function(m, col) ov[ov$method == m, col]
+pb <- bench$paired
+```
+
+The headline numbers:
+
+* **Optimisation.** The existing optimizer (`egpd()`, identity link, restarts) ends
+  more than 0.001 below the best value in `r fmt(100 * g("egpd", "gap.gt.1e3"), 3)`% of
+  fits and more than 1 below in `r fmt(100 * g("egpd", "gap.gt.1"), 3)`% (worst
+  `r fmt(g("egpd", "gap.max"), 3)`), almost all for $\xi \le -1$ and knot-heavy
+  samples, where its starts end in non-regular corners. The common-endpoint fit
+  (`profile`) was never more than `r formatC(g("profile", "gap.max"), digits = 2, format = "g")`
+  below the best of all methods, and agreed with the independent dense profile to
+  that precision. The active-set solver was more than 0.001 below in
+  `r round(g("activeset", "gap.gt.1e3") * g("activeset", "fits"))` of
+  `r g("activeset", "fits")` fits (worst `r fmt(g("activeset", "gap.max"), 2)`): local
+  optima at $a < 1$ vertices or near the $M \to m^+$ limit; the solver's own probes flag three of the five
+  (`stationarity$local.optimum` false). The multi-start Nelder--Mead reference
+  was more than 0.001 below in `r fmt(100 * g("nm", "gap.gt.1e3"), 2)`%.
+* **Invalid evaluations.** `egpd()` and the Nelder--Mead reference evaluate the
+  objective at impossible parameters (about `r round(g("egpd", "invalid.evals") / g("egpd", "fits"))`
+  times per `egpd()` fit; these are now `+Inf`, before `1e20`); the endpoint fitters
+  never do.
+* **Before and after.** On the same `r pb$pairs` samples the old and new `egpd()`
+  differ by more than 1e-6 in `r pb$current.better.1e6 + pb$baseline.better.1e6` fits
+  (`r pb$current.better.1e6` better now, `r pb$baseline.better.1e6` before, largest
+  differences `r fmt(pb$max.current.gain, 3)` and `r fmt(pb$max.baseline.gain, 3)`),
+  all in the multi-modal $\xi \le -1$ region: the kernel change moves the optimizer's
+  path, not its quality.
+* **Failures and all-zero samples.** No method failed with an error. On the
+  `r bench$all_zero$samples[1]` samples of zeros only, the endpoint fitters report that
+  the model is not identifiable, whereas `egpd()` returns a "converged" fit with a
+  meaningless shape (median $\hat\xi = `r round(bench$all_zero$median.xi.hat[bench$all_zero$method == "egpd"])`$).
+* **Calibration.** Every unrestricted method calls about a quarter of the held-out
+  samples impossible somewhere (a held-out count at or above the fitted endpoint,
+  probability zero): the maximum likelihood endpoint sits just above the sample
+  maximum, and the fitted probability of exceeding the true 0.99 quantile is
+  typically well below the true one (median ratio about 0.6). The C2 fits call
+  held-out counts impossible less often and have a median exceedance ratio near 1,
+  but fit worse (larger log-score excess) and are badly off for the knot-heavy
+  samples, whose shapes they cannot represent.
+
+```{r bench-allzero}
+knitr::kable(bench$all_zero, digits = 3, row.names = FALSE,
+             caption = "Samples of zeros only.")
+```
+
+```{r bench-design}
+bd <- do.call(rbind, lapply(names(bench$by_design), function(nm)
+  cbind(design = nm, bench$by_design[[nm]][, c("method", "fits", "gap.gt.1e3", "gap.gt.1",
+                                                "gap.max", "not.attained",
+                                                "fits.calling.heldout.impossible")])))
+knitr::kable(bd, digits = 3, row.names = FALSE, caption = "By design.")
+```
+
+```{r bench-paired}
+knitr::kable(bench$paired[, c("pairs", "current.better.1e6", "baseline.better.1e6",
+                              "max.current.gain", "max.baseline.gain", "invalid.baseline",
+                              "invalid.current", "secs.baseline", "secs.current")],
+             digits = 3, row.names = FALSE,
+             caption = "egpd() before (main) and after this change, on the same samples.")
+```
+
+```{r bench-xi}
+bx <- do.call(rbind, lapply(names(bench$by_xi), function(nm)
+  cbind(xi = nm, bench$by_xi[[nm]][bench$by_xi[[nm]]$method %in% c("egpd", "nm", "profile", "activeset"),
+                                   c("method", "gap.gt.1e3", "gap.gt.1", "not.attained",
+                                     "M.relerr.median", "fits.calling.heldout.impossible")])))
+knitr::kable(bx, digits = 3, row.names = FALSE, caption = "Grid design by true shape.")
+```
+
+## Summary
+
+* Counts beyond the endpoint now have probability exactly zero and objective `+Inf`;
+  replace tests against `1e20` by `is.finite()`.
+* `degpd_endpoint()` fits common and covariate-dependent endpoints exactly, with
+  diagnostics for the optimizer branch, active knots, support slack, limits and
+  nonattainment; no standard errors are given, and `confint()` gives profile
+  intervals for a common endpoint.
+* When $a < 1$ the likelihood has many sticky vertices; an unrestricted optimum there
+  is a diagnostic, not an estimate. Use `shape.restriction = "C2"` (or `xi.min = -0.5`)
+  for inference.

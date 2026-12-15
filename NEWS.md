@@ -2,6 +2,48 @@
 
 ## Bug fixes
 
+### Discrete EGPD at a bounded tail (`xi < 0`)
+
+* A count at or beyond the support endpoint `M = -sigma/xi` now has native
+  negative log-likelihood `+Inf` (and zero derivatives), for all six carriers
+  and both shape links, instead of the finite penalty `1e20`. Its probability
+  is exactly zero, and a sample containing it is impossible: the sample NLL
+  is `+Inf`, not `k * 1e20`. The fitting code already treats a non-finite
+  objective as infeasible, so optimisers see no change. Code that tested a
+  DEGPD objective against `1e20` should test `is.finite()` instead.
+  Predictors the kernels cannot evaluate (non-finite, or an overflowing
+  `kappa`) keep the finite penalty `1e20`. In the
+  fitting code positive probabilities are never floored: where the two
+  rounded tail probabilities of a cell (carriers 3 and 4) coincide, the cell
+  is integrated rather than given the `1e20` penalty.
+
+* Model 1 (`G(u) = u^kappa`, `ddiscegpd(type = 1)`) and model 2 (`type = 6`,
+  a mixture of two powers) use an exact cell kernel in both the fitting code
+  and `ddiscegpd()`. The cell is `P(Y = y) = H(y + 1)^kappa (1 - exp(-kappa w))`,
+  with `w = log(H(y + 1)/H(y))` formed from the survival ratio of the cell.
+  The top count `y < M <= y + 1` uses `S(y)` alone. The baseline log-survival
+  `-log1p(xi z/sigma)/xi` is a series through `xi = 0`, so it is not flattened
+  near zero shape. Against 400-bit references the largest log PMF error
+  with `|log p| < 700` fell from 2.4e-11 to 1.1e-13 (`ddiscegpd()`) and from
+  2.0e-11 to 1.1e-13 (native, identity link). Relative to `max(1, |log p|)`,
+  the stress cases (`kappa` from 1e-12 to 1e12, `|xi|` down to 1e-13, `M` up
+  to 1e6) are within 3e-15 (5e-13 before).
+
+* Gradients and Hessians next to the endpoint were wrong when `M` was within
+  rounding of an integer. For model 1 with `xi = -1`, one representable
+  `sigma` from a support switch, the Hessian was 20 times its size off, and
+  carriers 2-6 were O(1)-O(10) off. Survivals such as `S0 = gap^a` had been
+  formed as `exp(a log(gap))`. Their derivatives are then differences of
+  terms of order `1/gap^2`. They are now exact powers, and `log S0` is kept as
+  a separate term: all carriers agree with 700-bit references to 1.5e-11 or
+  better in such cases.
+
+* Model 1 third and fourth derivatives (`degpd1d34()`, `degpd1id34()`) are
+  computed by fourth-order automatic differentiation of the same cell kernel.
+  They replace the generated closed forms, which were non-finite or up to
+  1e34 (relatively) off near the endpoint and lost accuracy for small `|xi|`.
+  The availability gates for these derivatives are unchanged.
+
 ### Model fitting (`egpd()`)
 
 * With `restarts = TRUE` and the identity shape link, DEGPD fits also try
@@ -1018,6 +1060,18 @@
 
 ## Behaviour changes
 
+* DEGPD objectives at a bounded tail (`xi < 0`): a count at or beyond the support
+  endpoint `M = -sigma/xi` now gives a native negative log-likelihood of `+Inf`
+  (zero derivatives), not the finite penalty `1e20`, for all six carriers and both
+  shape links; `ddiscegpd()` gives it probability exactly 0. Fits are unchanged
+  (non-finite objectives were already infeasible to the optimisers). **Migration:**
+  code that tested a DEGPD objective against `1e20` (e.g. `nll >= 1e20` to detect an
+  impossible sample) should use `!is.finite(nll)`; a sample objective is no longer
+  `k * 1e20` for `k` impossible counts. Non-finite predictors and an overflowing
+  `kappa` still return `1e20`. Model 1 and 2 probabilities, gradients and Hessians
+  near the endpoint change in the last digits (or, within rounding of an integer
+  endpoint, by more: they were wrong before); see Bug fixes.
+
 * `egpd()` warns (class `"egpd_nonconvergence"`) whenever a fit does not
   converge and reports why in `fit$convergence.report`; starting values at
   which the likelihood is not finite are an error.
@@ -1220,6 +1274,108 @@
 
 ## New features
 
+* `degpd_endpoint()` fits the model-1 DEGPD on its bounded-tail branch with an
+  explicit, common support endpoint `M = -sigma_i/xi_i`. `log a` (`a = -1/xi`) and
+  `log kappa` take formulas, and `sigma_i = M/a_i`. The `egpd()` formulas are
+  unchanged: they give each row its own endpoint. With `m` the largest count, the
+  likelihood has one interior support switch, at `M = m + 1`, where it is
+  continuous but not differentiable in `M` if some `a_i <= 1` at the top count.
+  So three candidates are fitted with the same likelihood, penalty and
+  smoothing parameters: `m < M < m + 1`, `M > m + 1`, and `M = m + 1` exactly
+  (coefficients re-optimised there from several starts).
+  The gap `M - m` or `M - m - 1` goes to a new internal exact kernel
+  as its own coordinate, so rounding of `M` cannot move the
+  support. Each side is profiled on a warm-started grid. The grid is extended
+  towards `M -> m+` and `M -> Inf` while it improves. Local optima are refined
+  by Brent and joint Newton fits. At the knot the left and right derivatives
+  in `M` and the one-sided profile increments are reported. Limits (including
+  the exponential limit `M -> Inf` with `M/a` fixed) and shapes that run to
+  0 or infinity are reported as nonattainment, not as estimates. A sample of
+  zeros only is reported as unidentifiable. Optionally the `xi = 0`,
+  positive-shape and signed-shape `egpd()` fits are evaluated with the same
+  penalised objective. Smoothing parameters are supplied or selected by REML
+  conditional on a fixed endpoint (default `m + 1`), and are then held fixed.
+  REML is not justified at the knot. No inverse-Hessian standard errors are
+  reported. In 40 simulated fits (four regimes), a dense 1200-point profile
+  in `M` never beat the selected candidate by more than 2.3e-13. At the
+  returned parameters, the objective agrees with a 320-bit Rmpfr evaluation of
+  the log-likelihood to 1e-10 (relative). `Rmpfr` is now a suggested package
+  (tests only).
+
+* `degpd_endpoint()` also fits covariate-dependent endpoints. A third formula,
+  `lM`, gives `log M_i = X_i beta` with the usual smooths and penalties, next to
+  `la` (`log a`, `a = -1/xi`) and `lkappa`: for example
+  `degpd_endpoint(list(lM = y ~ s(t), la = ~ 1, lkappa = ~ 1), data)`. It is a new,
+  explicit endpoint parameterisation; `egpd()` formulas keep their meaning. For
+  `y_i > 0` the likelihood is finite only for `X_i beta > log y_i`, and every row
+  (zeros included) has a support switch on the hyperplane `X_i beta = log(y_i + 1)`,
+  where the one-sided derivatives jump (by `+Inf` for `a < 1`). The fit uses an
+  active-set solver (`method = "active-set"`, chosen by `"auto"` unless `lM ~ 1`):
+  switches on which the solution sits are held exactly (rows evaluated at
+  `M_i = y_i + 1` exactly), damped Newton steps are taken in the null space of their
+  normals, steps are searched piecewise over sorted switch times and stop before the
+  first feasibility boundary, and one-sided multipliers decide which switches to
+  release. Because every switch is sticky when `a < 1`, adjacent active sets
+  (added, released and swapped switches) are searched too, and the result is
+  probed along tangent, release and random directions, with a feasible pattern
+  search as fallback. The returned object (class `"degpd_endpoint_gam"`) reports
+  the active switches with their multipliers, rows near a switch or the
+  feasibility boundary, the probe increments, the exponential (`M -> Inf`) limit
+  as nonattainment, and every start. Starts are feasible; designs without an
+  intercept start from a phase-1 feasibility search. Smoothing parameters are
+  held fixed: supplied, or from the regular `xi = 0` fit. No standard errors are
+  given. `shape.restriction = "C2"` or `"C4"` restricts `a > 2` or `a > 4` (a
+  model restriction, not the default). With `lM ~ 1` the solver reproduces the
+  common-endpoint fit (to 1e-8 in three simulated regimes). On ten small simulated
+  problems (`lM ~ x`, `a` from 0.4 to 3) it matched a brute-force search over
+  all vertices, single-switch lines and a grid. At the returned parameters the
+  objective agrees with a 320-bit Rmpfr evaluation to 1e-12 (relative), and the
+  solver never evaluated an infeasible point. With `la ~ 1` the model is the
+  identity-link `egpd()` DEGPD restricted to `xi < 0`, so the two share one
+  penalised objective at the same `sp`. On OpenDengue Mexico and Tycho gonorrhoea
+  the `egpd()` fit is a regular optimum of it (`xi` = -0.80, -0.54), which the
+  solver reproduces. For OpenDengue Philippines the solver starts from the same
+  regular fit (`xi` = -0.82) and reaches a better non-regular one: 14 rows exactly
+  at their switch, `xi` = -1.08, 1.27 higher in penalised log-likelihood. For the
+  national malaria climate model, where `egpd()` ends at `xi` = 0.09, it finds
+  20 rows at their switch with `xi` = -2.2, 68 higher.
+  `degpd1_ep_cpp()` (internal) now accepts one endpoint per row.
+
+* `confint()` for common-endpoint `degpd_endpoint()` fits gives a
+  profile-likelihood interval for the endpoint `M` (no inverse Hessian): the
+  profile is walked out from the estimate in both directions, crossing the knot
+  `M = m + 1` as an explicit point, and the bounds are found by root search. The
+  critical value is the chi-squared(1) quantile or, with `calibration =
+  "bootstrap"`, a parametric-bootstrap quantile of the likelihood-ratio statistic
+  with full refits (samples drawn exactly from the endpoint kernel; failed refits
+  count as exceeding). The result flags a lower bound at the feasibility boundary
+  `M -> m+`, an unbounded upper bound (the exponential limit inside the set), the
+  knot inside the interval, an estimate at the knot, nonattainment and a
+  disconnected confidence set. In a simulation study (n = 200, kappa = 1, true
+  `M` = 10, 10.0001, 10.01, 10.5 and 11, `a` = 0.8 and 2; 300 replicates, 100 for
+  the bootstrap with 99 refits each) the chi-squared(1) intervals covered `M` in
+  93.7-98.3% of replicates and the bootstrap intervals in 95-98%, with no failed
+  replicate; for `a = 0.8` and an integer `M` the estimate was at the knot in about
+  half of the replicates.
+  `degpd_endpoint()` fits now also return `design`, `knots` and
+  `selected$beta`.
+
+* With `shape.restriction = "C2"` or `"C4"`, `degpd_endpoint()` reports whether the
+  restriction binds (`$restriction.binding`, and a note): the fitted `a` within
+  1e-4 of its bound, so the fit is the boundary of the restricted model. On the
+  four real series of the vignette (national malaria, OpenDengue Mexico and
+  Philippines, Tycho gonorrhoea) the C2 fit binds at `xi = -1/2` every time, with
+  no row at a knot; it costs 9.4 and 1.3 in penalised log-likelihood where the
+  unrestricted optimum is regular (Mexico, `a = 1.25`; gonorrhoea, `a = 1.84`), and
+  for malaria it is 24 above the signed-shape `egpd()` fit (which stopped at a
+  positive-shape local optimum) and 44 below the unrestricted `a = 0.45` vertex.
+
+* New data set `malaria_colombia`: national malaria counts for Colombia in 4-week
+  bins, 2013-2023 (135 rows), from the companion data of Gutiérrez (2026, PLOS
+  Global Public Health, doi:10.1371/journal.pgph.0006104, CC BY 4.0; counts from
+  SIVIGILA), built by `data-raw/malaria_colombia.R` exactly as the national series
+  of the analysis that motivated `degpd_endpoint()`.
+
 * `degpd_screen()` fits a DEGPD model with its shape held fixed (by default at
   0, -0.25 and -0.5) and compares the fits. Before a free-shape fit it
   reports `bounded`: a negative shape beats `xi = 0`, so the data favour a
@@ -1280,6 +1436,34 @@
   the others.
 
 ## Documentation
+
+* New vignette `vignette("degpd-endpoint")`: the bounded-tail DEGPD and its
+  knots, the change to `+Inf` for impossible counts (with the migration note),
+  `degpd_endpoint()` for common and covariate-dependent endpoints and how to read
+  its diagnostics (optimizer branch, active knots, support slack, limits,
+  uncertainty flags), the degenerate `a < 1` vertices on the national malaria series,
+  the `shape.restriction = "C2"` fits of four real series, coverage of the endpoint
+  intervals and the benchmark tables. Its slow parts are precomputed by
+  `vignettes/precompute/degpd-endpoint-benchmark.R`, `degpd-endpoint-coverage.R`
+  and `degpd-endpoint-realdata.R` (summaries in `vignettes/degpd-endpoint-*.rds`).
+  In the benchmark (2290 simulated model-1 samples: the factorial grid of shapes,
+  endpoints, fractions, `kappa` and `n`, knot-heavy, near-degenerate and all-zero
+  samples, and common, linear and spline endpoints) `egpd()` with the identity
+  link and restarts ended more than 1e-3 below the best penalised log-likelihood in
+  16% of the 2165 samples with a positive count and more than 1 below in 8%
+  (worst 269), mostly for `xi <= -1`, in this version as in the previous one
+  (each better than the other in about 60 samples); the common-endpoint fit was
+  never more than 1e-5 below the best of all methods and agreed with a dense
+  profile; the active-set solver was more than 1e-3 below in 5 samples (worst
+  0.71); a multi-start Nelder-Mead reference in 3%. The endpoint fitters made no
+  evaluation at an impossible parameter value (`egpd()`: about 80 per fit). On
+  samples of zeros only `egpd()` returns a "converged" fit with a meaningless
+  shape; `degpd_endpoint()` reports non-identifiability.
+* `verify_degpd_endpoint_sympy.py` (package source, not built) checks the
+  bounded-tail power-model formulas symbolically: the endpoint parameterisation,
+  the cell and survival-ratio identities, the knot asymptotics `S(k) ~ kappa
+  ((M - k)/k)^a`, the regularity table, the gradient jump `kappa/S(y)` at `a = 1`,
+  and the series of `-log1p(xi z/sigma)/xi` through `xi = 0`.
 
 * The `doctor-visits`, `gaming-offenses` and `insurance-complaints` vignettes
   report the model comparisons at the fitted mixture likelihoods.

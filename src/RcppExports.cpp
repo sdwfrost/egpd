@@ -789,6 +789,52 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// degpd1_logpmf_cpp
+Rcpp::NumericVector degpd1_logpmf_cpp(const Rcpp::NumericVector& y, const Rcpp::NumericVector& sigma, const Rcpp::NumericVector& xi, const Rcpp::NumericVector& kappa);
+RcppExport SEXP _egpd_degpd1_logpmf_cpp(SEXP ySEXP, SEXP sigmaSEXP, SEXP xiSEXP, SEXP kappaSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type sigma(sigmaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type xi(xiSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type kappa(kappaSEXP);
+    rcpp_result_gen = Rcpp::wrap(degpd1_logpmf_cpp(y, sigma, xi, kappa));
+    return rcpp_result_gen;
+END_RCPP
+}
+// degpd1_ep_cpp
+Rcpp::NumericMatrix degpd1_ep_cpp(const Rcpp::NumericVector& y, const Rcpp::NumericVector& B, const Rcpp::NumericVector& d, const Rcpp::NumericVector& la, const Rcpp::NumericVector& lk, int deriv);
+RcppExport SEXP _egpd_degpd1_ep_cpp(SEXP ySEXP, SEXP BSEXP, SEXP dSEXP, SEXP laSEXP, SEXP lkSEXP, SEXP derivSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type d(dSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type la(laSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type lk(lkSEXP);
+    Rcpp::traits::input_parameter< int >::type deriv(derivSEXP);
+    rcpp_result_gen = Rcpp::wrap(degpd1_ep_cpp(y, B, d, la, lk, deriv));
+    return rcpp_result_gen;
+END_RCPP
+}
+// degpd6_logpmf_cpp
+Rcpp::NumericVector degpd6_logpmf_cpp(const Rcpp::NumericVector& y, const Rcpp::NumericVector& sigma, const Rcpp::NumericVector& xi, const Rcpp::NumericVector& kappa, const Rcpp::NumericVector& delta, const Rcpp::NumericVector& prob);
+RcppExport SEXP _egpd_degpd6_logpmf_cpp(SEXP ySEXP, SEXP sigmaSEXP, SEXP xiSEXP, SEXP kappaSEXP, SEXP deltaSEXP, SEXP probSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type sigma(sigmaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type xi(xiSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type kappa(kappaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type delta(deltaSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type prob(probSEXP);
+    rcpp_result_gen = Rcpp::wrap(degpd6_logpmf_cpp(y, sigma, xi, kappa, delta, prob));
+    return rcpp_result_gen;
+END_RCPP
+}
 // egpd_tb_moments_cpp
 Rcpp::NumericMatrix egpd_tb_moments_cpp(Rcpp::NumericVector kappa, Rcpp::NumericVector lo, Rcpp::NumericVector hi);
 RcppExport SEXP _egpd_egpd_tb_moments_cpp(SEXP kappaSEXP, SEXP loSEXP, SEXP hiSEXP) {
@@ -1939,6 +1985,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_egpd_degpd1id34", (DL_FUNC) &_egpd_degpd1id34, 9},
     {"_egpd_degpd1id0", (DL_FUNC) &_egpd_degpd1id0, 9},
     {"_egpd_degpd1id12", (DL_FUNC) &_egpd_degpd1id12, 9},
+    {"_egpd_degpd1_logpmf_cpp", (DL_FUNC) &_egpd_degpd1_logpmf_cpp, 4},
+    {"_egpd_degpd1_ep_cpp", (DL_FUNC) &_egpd_degpd1_ep_cpp, 6},
+    {"_egpd_degpd6_logpmf_cpp", (DL_FUNC) &_egpd_degpd6_logpmf_cpp, 6},
     {"_egpd_egpd_tb_moments_cpp", (DL_FUNC) &_egpd_egpd_tb_moments_cpp, 3},
     {"_egpd_egpd1d0", (DL_FUNC) &_egpd_egpd1d0, 8},
     {"_egpd_egpd1d12", (DL_FUNC) &_egpd_egpd1d12, 8},

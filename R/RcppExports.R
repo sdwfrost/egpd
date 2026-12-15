@@ -189,6 +189,18 @@ degpd1id12 <- function(pars, X1, X2, X3, yvec, dupid, dcate, offsets, xi_max) {
     .Call(`_egpd_degpd1id12`, pars, X1, X2, X3, yvec, dupid, dcate, offsets, xi_max)
 }
 
+degpd1_logpmf_cpp <- function(y, sigma, xi, kappa) {
+    .Call(`_egpd_degpd1_logpmf_cpp`, y, sigma, xi, kappa)
+}
+
+degpd1_ep_cpp <- function(y, B, d, la, lk, deriv) {
+    .Call(`_egpd_degpd1_ep_cpp`, y, B, d, la, lk, deriv)
+}
+
+degpd6_logpmf_cpp <- function(y, sigma, xi, kappa, delta, prob) {
+    .Call(`_egpd_degpd6_logpmf_cpp`, y, sigma, xi, kappa, delta, prob)
+}
+
 egpd_tb_moments_cpp <- function(kappa, lo, hi) {
     .Call(`_egpd_egpd_tb_moments_cpp`, kappa, lo, hi)
 }

@@ -850,14 +850,17 @@ test_that("sandwich force = TRUE reaches its pseudo-inverse branches instead of 
   grp <- rep(1:60, each = 10)
   u <- rnorm(60, 0, 0.3)[grp]
   y <- rdiscegpd(n, sigma = exp(1 + x + u), xi = 0.2, kappa = 1.5, type = 1)
-  d <- data.frame(y = y, x = x, x2 = 2 * x, grp = grp, g2 = rep(1:2, length.out = n))
+  d <- data.frame(y = y, x = x, x0 = 0, grp = grp, g2 = rep(1:2, length.out = n))
   nll <- function(b) -sum(ldegpd1_ref(y, exp(b[1] + b[2] * x), exp(b[3]), exp(b[4])))
   ref <- optim(c(1, 1, log(0.2), log(1.5)), nll, method = "BFGS",
                control = list(reltol = 1e-14, maxit = 1000))
-  ## collinear design: the Hessian of the unpenalised MLE is singular (and so, from
-  ## round 6, egpd() warns that the standard errors cannot show it)
+  ## rank-deficient design: the Hessian of the unpenalised MLE is singular (and so,
+  ## from round 6, egpd() warns that the standard errors cannot show it). A zero
+  ## column makes chol() fail exactly; with the collinear column 2 * x used before,
+  ## whether it failed depended on the rounding of a zero pivot (the exact DEGPD
+  ## kernels changed that rounding, not the fit).
   expect_warning(expect_message(
-    fa <- egpd(list(y ~ x + x2, ~1, ~1), d, family = "degpd", restarts = FALSE,
+    fa <- egpd(list(y ~ x + x0, ~1, ~1), d, family = "degpd", restarts = FALSE,
                sandwich.args = list(id = "grp", method = "magnitude", force = TRUE)),
     "pseudo-inverse for the sandwich adjustment"),
     class = "egpd_singular_hessian")

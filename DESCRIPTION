@@ -30,7 +30,7 @@ Depends: R (>= 4.0.0)
 Imports: Rcpp (>= 1.0.0), mgcv, gamlss.dist
 LinkingTo: Rcpp, RcppArmadillo, BH
 Suggests: bamlss, evgam, gamlss, JuliaConnectoR, knitr, NeuralEstimators,
-    numDeriv, pkgdown, qgam, rmarkdown, testthat (>= 3.1.8), withr
+    numDeriv, pkgdown, qgam, rmarkdown, Rmpfr, testthat (>= 3.1.8), withr
 SystemRequirements: Julia (>= 1.11) for neural-Bayes multivariate EGPD
     fitting (method='neuralbayes')
 VignetteBuilder: knitr
