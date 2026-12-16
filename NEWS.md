@@ -95,6 +95,37 @@
   a regular fit exists fell from 27 to 2; the median fit took 1.25 times as
   long.
 
+### Zero-truncated DEGPD (`family = "ztdegpd"`, `fit_hurdle(family = "degpd")`)
+
+* With `restarts = TRUE` (the default), zero-truncated DEGPD fits now get the
+  DEGPD restarts: shapes 0.05 and 0.3 with two fills of `kappa`, the
+  intercept-only zero-truncated MLE that `fit_hurdle()` used to start from,
+  and, under the identity link or a lower bound `xi.min` below -0.25, the
+  bounded-tail starts (`xi = -0.25`, endpoint at 1.5 times the largest
+  count) and the staged start (shape held at 0, then freed). They used to
+  get the single default start (`sigma = 1`, `kappa = 1`), from which the
+  fit ran into the non-regular corner (`xi <= -1`, `kappa` down to 1e-148)
+  on 10 of 28 hurdle series with zeros, although each has a regular
+  optimum. As for `"degpd"`, a non-regular candidate is returned only if no
+  start reached a regular fit. On the 28 series all 10 now reach regular fits,
+  690 to 2027 log-likelihood units above the old ones where those
+  converged (6 had not; e.g. OpenDengue Mexico -6137.5 at `xi = -1.06` to -4948.7 at
+  `xi = -0.12`; Tycho smallpox -14484.7 to -12458.2 at `xi = 0.36`); the
+  18 that were regular move by at most 0.79, never down. Fitting takes
+  longer: 2.8 times in total, median 5.4 times per series (up to 19 times
+  for a 2.4 s fit).
+
+* `degpd.args$xi.min` now applies to `family = "ztdegpd"` as well: the shape
+  is bounded below through the shifted log link `xi = xi.min + exp(eta)`,
+  evaluated with the zero-truncated identity-link likelihood, with
+  finite-difference REML derivatives. `fit_hurdle(family = "degpd")` passes
+  it through. A non-regular zero-truncated fit's message (and the warning
+  when no start is regular) recommends `xi.min = -0.5`.
+
+* `fit_hurdle(family = "degpd")` now makes one `egpd()` call, whose restarts
+  include its former three starts; `restarts = FALSE` through `...` fits
+  those three starts as before.
+
 ### Model fitting (`egpd()`)
 
 * With `restarts = TRUE` and the identity shape link, DEGPD fits also try
