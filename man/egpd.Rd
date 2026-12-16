@@ -175,7 +175,8 @@ shape below instead, through the shifted log link
 \code{xi.min = 0}); a negative bound such as \code{xi.min = -0.5} admits
 bounded tails while keeping the fit out of the non-regular corner
 \eqn{\xi \le -1}, where a flexible scale can pin the support endpoint to the
-counts. It applies to every DEGPD model (family \code{"degpd"} only), cannot
+counts. It applies to every DEGPD model of family \code{"degpd"} and to the
+zero-truncated DEGPD (family \code{"ztdegpd"}, model 1), cannot
 be combined with \code{link = "identity"} or a finite \code{xi.max}, and has
 no analytic third derivatives, so smoothing parameters are selected with
 finite-difference REML derivatives. \code{predict()}, \code{confint()} and
@@ -306,7 +307,8 @@ in a named \code{formula} list, and values are on the response scale
 whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
 
 \item{restarts}{logical: when \code{inits = NULL}, fit \code{family = "egpd"},
-  \code{"degpd"} or \code{"zidegpd"} (and \code{"comppareto"}, see below) from several
+  \code{"degpd"}, \code{"zidegpd"} or \code{"ztdegpd"} (and \code{"comppareto"}, see
+  below) from several
   starting values -- the package
   default (for ZIDEGPD a warm start from the nested DEGPD fit) and four more, with
   shapes 0.05 and 0.3 combined with two fills of the remaining parameters (0 and
@@ -314,8 +316,10 @@ whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
   \code{egpd.args = list(m = 2)}, weight 0.12 on \eqn{\kappa_1} with
   \eqn{\kappa_1 = 1, \kappa_2 = 2}, and weight 0.88 with \eqn{\kappa_1 = 1,
   \kappa_2 = 21}), plus the model 2 starts below -- and return the best of the
-  converged fits? Defaults to \code{TRUE}; \code{FALSE} fits the default start
-  only. The fits are compared by
+  converged fits? For the zero-truncated DEGPD the starts also include the
+  intercept-only maximum likelihood estimate of the zero-truncated law (as in
+  \code{\link{fit_hurdle}}). Defaults to \code{TRUE}; \code{FALSE} fits the default
+  start only. The fits are compared by
   the criterion they optimise: without smooth terms, the log-likelihood; with smooth
   terms, the REML criterion (the lowest \code{negREML}) when the smoothing
   parameters are estimated, so that a wigglier fit with a higher log-likelihood but
@@ -340,7 +344,8 @@ whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
 
   Where the shape may be negative -- the continuous EGPD under its default identity
   link, or with \code{egpd.args$xi.min} below -0.25, and the DEGPD under
-  \code{degpd.args$link = "identity"} or with \code{degpd.args$xi.min} below -0.25 --
+  \code{degpd.args$link = "identity"} or with \code{degpd.args$xi.min} below -0.25
+  (families \code{"degpd"} and \code{"ztdegpd"}) --
   three bounded-tail starts are added: \eqn{\xi = -0.25}, with the scale putting the
   support endpoint \eqn{\sigma/|\xi|} at 1.5 times the largest observation (for
   counts, the largest count plus one), combined with the two fills above and a sharp
@@ -351,7 +356,12 @@ whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
   parameters (\code{options(egpd.degpd.staged = "auto")} runs it only when no other
   start reached a regular fit, \code{"never"} skips it). A converged fit in the
   non-regular corner (see \code{nonregular}) is returned only when no start
-  reached a regular fit, with a warning. For the continuous EGPD, whose likelihood
+  reached a regular fit, with a warning. (On 10 of 28 hurdle series -- OpenDengue
+  weekly, Tycho smallpox, the climate malaria regions -- the zero-truncated DEGPD's
+  single default start used to end in that corner, e.g. on OpenDengue Mexico at
+  \eqn{\xi = -1.06}, \eqn{\kappa = 5 \times 10^{-62}}, log-likelihood -6137.5,
+  where the profile over fixed \eqn{\xi} peaks at \eqn{\xi = -0.12}, -4948.7.)
+  For the continuous EGPD, whose likelihood
   is unbounded for \eqn{\xi < -1} on any data, a regular fit is at best a local
   maximum: when some starts ran into that corner and the regular fit returned has a
   parameter on a plateau of its link (see \code{plateau}), the likelihood is rising
@@ -529,7 +539,9 @@ An object of class \code{egpd}. Among its components, \code{logLik} is
   \code{message}. The fit warns (class \code{"egpd_nonregular"}), the reason is
   appended to \code{convergence.report}, \code{print()} and \code{summary()} add a
   note, \code{confint(method = "wald")} returns \code{NA}, and \code{restarts}
-  prefers any regular converged fit.
+  prefers any regular converged fit. For the zero-truncated DEGPD the
+  \code{message} also recommends a lower bound \code{degpd.args$xi.min} (-0.5 for
+  regular inference; any value above -1 keeps the fit out of the corner).
 
   For the continuous EGPD (family \code{"egpd"}, either shape link) \code{nonregular}
   flags a fit that ran into the corner \eqn{\xi \le -1}, where the likelihood is

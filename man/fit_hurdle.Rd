@@ -39,7 +39,7 @@ if that offset should not enter the log odds of a positive count.}
 
 \item{degpd.args}{list of arguments for the zero-truncated DEGPD model, as in
 \code{\link{egpd}}. Only \code{m = 1} is supported; \code{link = "identity"}
-gives the unconstrained shape}
+gives the unconstrained shape, and \code{xi.min} (e.g. -0.5) bounds it below}
 
 \item{...}{further arguments passed to \code{\link{egpd}} (unused by the
 \code{print}, \code{logLik} and \code{nobs} methods)}
@@ -112,7 +112,12 @@ The hurdle log-likelihood factorises into a Bernoulli block for
   maximum likelihood estimate of the zero-truncated base law (computed directly from
   \code{\link{dgwaring}} or \code{\link{ddiscegpd}}, slopes and smooths starting
   at zero), a fixed start (for DEGPD, \eqn{\xi = 0.05} on the scale of the
-  chosen shape link), and the \code{\link{egpd}} default. Supplying \code{inits}
+  chosen shape link), and the \code{\link{egpd}} default. For DEGPD these are run by
+  \code{egpd(family = "ztdegpd")} itself, among its \code{restarts} (which add
+  bounded-tail and staged starts under the identity link or a lower bound
+  \code{degpd.args$xi.min}, and never prefer a non-regular fit), in a single call;
+  \code{restarts = FALSE} through \code{...} fits the three starts here instead.
+  Supplying \code{inits}
   through \code{...} replaces these with that single start. A start counts only
   if \code{egpd()} reports convergence and a log-likelihood above the
   \eqn{-10^{20}} failure sentinel. If no start qualifies, the start that did not

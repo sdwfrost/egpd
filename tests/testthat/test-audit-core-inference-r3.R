@@ -198,12 +198,14 @@ test_that("E-04: with no converged start, the best start is returned with one wa
     list(value = val, warnings = ws)
   }
 
+  ## fit_hurdle()'s own three DEGPD starts (restarts = FALSE: by default it makes one
+  ## egpd() call, whose restarts include them)
   ## all three starts end with code 3: the highest log-likelihood at the coefficients wins
   res <- list(run(-210, 3L, "w1"), run(-207.8, 3L, "w2"), run(-208, 3L, "w3"))
   i <- 0L
   local_mocked_bindings(.hurdle_try_start = function(args) { i <<- i + 1L; res[[i]] },
                         .package = "egpd")
-  out <- collect(fit_hurdle(y ~ 1, data = dz, family = "degpd"))
+  out <- collect(fit_hurdle(y ~ 1, data = dz, family = "degpd", restarts = FALSE))
   h <- out$value
   expect_equal(i, 3L)
   expect_equal(h$positive$tag, -207.8)
@@ -221,7 +223,7 @@ test_that("E-04: with no converged start, the best start is returned with one wa
   conv$reason <- NULL
   res <- list(run(-207, 3L, "w1"), conv, run(-208, 3L, "w3"))
   i <- 0L
-  out <- collect(fit_hurdle(y ~ 1, data = dz, family = "degpd"))
+  out <- collect(fit_hurdle(y ~ 1, data = dz, family = "degpd", restarts = FALSE))
   expect_equal(out$value$positive$tag, -209)
   expect_true(out$value$converged)
   expect_false(any(grepl("no start", out$warnings)))
@@ -231,7 +233,7 @@ test_that("E-04: with no converged start, the best start is returned with one wa
                    ll_coef = NA_real_),
               run(NA_real_, 3L, "w2"), run(NA_real_, 2L, "w3"))
   i <- 0L
-  expect_error(collect(fit_hurdle(y ~ 1, data = dz, family = "degpd")),
+  expect_error(collect(fit_hurdle(y ~ 1, data = dz, family = "degpd", restarts = FALSE)),
                "failed from every start")
 })
 

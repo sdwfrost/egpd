@@ -302,7 +302,11 @@
       nms <- c("lsigma", "xi", "lkappa")
       nms2 <- c('logscale', 'shape', 'logkappa')
     } else {
-      lik.fns <- .ztdegpd1fns
+      ## degpd.args$xi.min: the shape bounded below, xi = xi.min + exp(eta), as for
+      ## "degpd" -- the zero-truncated identity-link likelihood evaluated at each row's
+      ## shape, its shape derivatives mapped to eta (.degpd_shift_fns)
+      xmin <- .degpd_xi_min(degpd)
+      lik.fns <- if (xmin != 0) .degpd_shift_fns(.ztdegpd1idfns, xmin) else .ztdegpd1fns
       nms <- c("lsigma", "lxi", "lkappa")
       nms2 <- c('logscale', 'logshape', 'logkappa')
     }

@@ -412,7 +412,12 @@
 #'   maximum likelihood estimate of the zero-truncated base law (computed directly from
 #'   \code{\link{dgwaring}} or \code{\link{ddiscegpd}}, slopes and smooths starting
 #'   at zero), a fixed start (for DEGPD, \eqn{\xi = 0.05} on the scale of the
-#'   chosen shape link), and the \code{\link{egpd}} default. Supplying \code{inits}
+#'   chosen shape link), and the \code{\link{egpd}} default. For DEGPD these are run by
+#'   \code{egpd(family = "ztdegpd")} itself, among its \code{restarts} (which add
+#'   bounded-tail and staged starts under the identity link or a lower bound
+#'   \code{degpd.args$xi.min}, and never prefer a non-regular fit), in a single call;
+#'   \code{restarts = FALSE} through \code{...} fits the three starts here instead.
+#'   Supplying \code{inits}
 #'   through \code{...} replaces these with that single start. A start counts only
 #'   if \code{egpd()} reports convergence and a log-likelihood above the
 #'   \eqn{-10^{20}} failure sentinel. If no start qualifies, the start that did not
@@ -452,7 +457,7 @@
 #'   if that offset should not enter the log odds of a positive count.
 #' @param degpd.args list of arguments for the zero-truncated DEGPD model, as in
 #'   \code{\link{egpd}}. Only \code{m = 1} is supported; \code{link = "identity"}
-#'   gives the unconstrained shape
+#'   gives the unconstrained shape, and \code{xi.min} (e.g. -0.5) bounds it below
 #' @param ... further arguments passed to \code{\link{egpd}} (unused by the
 #'   \code{print}, \code{logLik} and \code{nobs} methods)
 #' @param maxdata maximum number of complete rows for the joint model. A smaller
@@ -591,6 +596,12 @@ fit_hurdle <- function(formula, data, family = c("gwaring", "degpd"),
   if ("inits" %in% names(dots)) {
     starts <- list(dots$inits)
     dots$inits <- NULL
+  } else if (family == "degpd" && !isFALSE(dots$restarts)) {
+    ## egpd(family = "ztdegpd") runs its own restarts (see egpd(), `restarts`), which
+    ## include this function's DEGPD starts (the zero-truncated intercept-only MLE and
+    ## xi = 0.05) as well as bounded-tail and staged starts, and never prefer a
+    ## non-regular fit: one call of it, not one per start.
+    starts <- list(NULL)
   } else {
     starts <- lapply(.hurdle_starts(ypos, family, degpd.args), .eta_start)
   }
@@ -702,6 +713,14 @@ fit_hurdle <- function(formula, data, family = c("gwaring", "degpd"),
   } else {
     link <- if (identical(degpd.args$link, "identity")) "identity" else "log"
     xi.max <- if (is.null(degpd.args$xi.max)) Inf else degpd.args$xi.max
+    xi.min <- .degpd_xi_min(degpd.args)
+    if (link == "log" && xi.min != 0) {
+      ## the shifted log link xi = xi.min + exp(eta): the estimate on the identity link,
+      ## mapped inside the bound
+      mle <- .hurdle_zt_mle(ypos, "degpd", "identity")
+      if (!is.null(mle)) mle[2L] <- .shape_eta(mle[2L], xi.min = xi.min)
+      starts <- list(mle, c(log(mean(ypos) + 1), .shape_eta(0.05, xi.min = xi.min), 0))
+    } else
     starts <- list(.hurdle_zt_mle(ypos, "degpd", link, xi.max),
                    c(log(mean(ypos) + 1),
                      .hurdle_xi_link(min(0.05, xi.max / 2), link, xi.max), 0))
