@@ -201,6 +201,42 @@ degpd6_logpmf_cpp <- function(y, sigma, xi, kappa, delta, prob) {
     .Call(`_egpd_degpd6_logpmf_cpp`, y, sigma, xi, kappa, delta, prob)
 }
 
+edw1d0 <- function(pars, X1, X2, X3, yvec, dupid, dcate, offsets, M) {
+    .Call(`_egpd_edw1d0`, pars, X1, X2, X3, yvec, dupid, dcate, offsets, M)
+}
+
+edw1d12 <- function(pars, X1, X2, X3, yvec, dupid, dcate, offsets, M) {
+    .Call(`_egpd_edw1d12`, pars, X1, X2, X3, yvec, dupid, dcate, offsets, M)
+}
+
+edw1d34 <- function(pars, X1, X2, X3, yvec, dupid, dcate, offsets, M) {
+    .Call(`_egpd_edw1d34`, pars, X1, X2, X3, yvec, dupid, dcate, offsets, M)
+}
+
+dw1d0 <- function(pars, X1, X2, yvec, dupid, dcate, offsets, M) {
+    .Call(`_egpd_dw1d0`, pars, X1, X2, yvec, dupid, dcate, offsets, M)
+}
+
+dw1d12 <- function(pars, X1, X2, yvec, dupid, dcate, offsets, M) {
+    .Call(`_egpd_dw1d12`, pars, X1, X2, yvec, dupid, dcate, offsets, M)
+}
+
+dw1d34 <- function(pars, X1, X2, yvec, dupid, dcate, offsets, M) {
+    .Call(`_egpd_dw1d34`, pars, X1, X2, yvec, dupid, dcate, offsets, M)
+}
+
+edw_logpmf_cpp <- function(y, s, b, a, M) {
+    .Call(`_egpd_edw_logpmf_cpp`, y, s, b, a, M)
+}
+
+edw_tails_cpp <- function(z, s, b, a, M) {
+    .Call(`_egpd_edw_tails_cpp`, z, s, b, a, M)
+}
+
+edw_cell_cpp <- function(y, ls, lb, la, M, deriv) {
+    .Call(`_egpd_edw_cell_cpp`, y, ls, lb, la, M, deriv)
+}
+
 egpd_tb_moments_cpp <- function(kappa, lo, hi) {
     .Call(`_egpd_egpd_tb_moments_cpp`, kappa, lo, hi)
 }

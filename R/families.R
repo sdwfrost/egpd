@@ -283,6 +283,23 @@
     nms <- c("lmu", "lk", "lrho")
     nms2 <- c('logmu', 'logk', 'logrho')
     attr(family, "type") <- 1
+  } else if (family %in% c("edw", "kies")) {
+    ## Exponentiated discrete Weibull (R/edw_kies.R): scale s of the Weibull coordinate,
+    ## Weibull shape b and lower-tail power alpha, all on log links; kappa = alpha / b.
+    ## "kies" is the same law on the transformed coordinate z / (1 - z/M), with the
+    ## latent endpoint M known data (kies.args; likdata$endpoint).
+    lik.fns <- if (family == "edw") .edw1fns else .kies1fns
+    npar <- 3
+    nms <- c("lscale", "lb", "lalpha")
+    nms2 <- c('logscale', 'logb', 'logalpha')
+    attr(family, "type") <- 1
+  } else if (family == "dweibull") {
+    ## Discrete Weibull: EDW with alpha = b on every row (kappa = 1).
+    lik.fns <- .dweibull1fns
+    npar <- 2
+    nms <- c("lscale", "lb")
+    nms2 <- c('logscale', 'logb')
+    attr(family, "type") <- 1
   } else if (family == "ztgwaring") {
     ## Zero-truncated generalized Waring: the positive block of a hurdle model
     ## (see fit_hurdle). Same parameters as "gwaring"; support is y >= 1.
@@ -342,7 +359,7 @@
       }
       nms2 <- nms
     } else {
-      stop(paste("Family '", family, "' not supported. Use 'egpd', 'degpd', 'zidegpd', 'pig', 'gpig', 'bell', 'gpois', 'gwaring', 'ztgwaring', 'ztdegpd', 'plnorm', 'prl', 'cmp', or 'comppareto'.", sep=""))
+      stop(paste("Family '", family, "' not supported. Use 'egpd', 'degpd', 'zidegpd', 'pig', 'gpig', 'bell', 'gpois', 'gwaring', 'ztgwaring', 'ztdegpd', 'plnorm', 'prl', 'cmp', 'edw', 'dweibull', 'kies', or 'comppareto'.", sep=""))
     }
   }
   if (!identical(family, "custom") && is.null(nat)) {
@@ -363,4 +380,5 @@
   lpsi = "psi", lsigma = "sigma", lxi = "xi", xi = "xi", lkappa = "kappa",
   lkappa1 = "kappa1", ldkappa = "dkappa", logitp = "p", ldelta = "delta",
   logitpi = "pi", lmu = "mu", logita = "a", logitc = "c", lb = "b",
-  ltheta = "theta", lnu = "nu", logitlambda = "lambda", lk = "k", lrho = "rho")
+  ltheta = "theta", lnu = "nu", logitlambda = "lambda", lk = "k", lrho = "rho",
+  lscale = "scale", lalpha = "alpha")

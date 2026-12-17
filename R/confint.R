@@ -502,6 +502,11 @@ vcov.egpd <- function(object, marginal = TRUE, ...) {
       !is.na(shift)
     nm <- link_names[sub_idx]
     list(natural = natural,
+         ## EDW, discrete Weibull and Kies: no inverse-Hessian (Wald) interval for a
+         ## predictor on a plateau of its link (b -> Inf or alpha -> 0, `plateau`), where
+         ## the parameter is not identified
+         plateau = as.vector(object$family) %in% .edwk_families &&
+           isTRUE(object$plateau[sub_idx]),
          pinned = natural && identical(sub_coefs[local_idx], "(fixed)"),
          shift = shift,
          label = if (natural) .strip_link(nm) else coef_names[k],
@@ -567,6 +572,10 @@ vcov.egpd <- function(object, marginal = TRUE, ...) {
 #'       \eqn{\rho > 1}, is evaluated by the likelihood (and reported by
 #'       \code{\link{predict.egpd}}) as at least \eqn{1 + 10^{-6}}, so a lower
 #'       limit that would fall below that is \eqn{1 + 10^{-6}}.
+#'       For \code{"edw"}, \code{"dweibull"} and \code{"kies"}, a Wald interval for a
+#'       coefficient of a linear predictor on a plateau of its link (component
+#'       \code{plateau} of the fit, e.g. \eqn{b \to \infty} or \eqn{\alpha \to 0},
+#'       where the parameter is not identified) is \code{NA}.
 #'     \item Every other coefficient (slopes, smooth coefficients, and intercepts of
 #'       predictors with covariates or varying offsets) gives an interval for the
 #'       coefficient itself on the link scale; its row is named by the full
@@ -665,6 +674,7 @@ confint.egpd <- function(object, parm = NULL, level = 0.95, method = c("wald", "
         next
       }
       if (nonreg) next  # non-regular fit: no Wald interval (.warn_nonregular_interval)
+      if (isTRUE(info[[j]]$plateau)) next  # unidentified (b -> Inf, alpha -> 0): NA
       if (vars[j] <= 0) next  # non-positive variance: CI undefined
       ci[j, ] <- finish(j, coefs[j] + c(-1, 1) * z * sqrt(vars[j]))
     }

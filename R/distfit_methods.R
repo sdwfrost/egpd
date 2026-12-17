@@ -358,7 +358,8 @@ plot.distfit <- function(x, ...) {
   est <- c(as.list(obj$estimate), as.list(obj$fix.arg), obj$reduction$constants)
   if (isTRUE(obj$reduction$product)) est$b <- est$mu
   is_discrete <- obj$family %in% c("degpd", "zidegpd", "cpdegpd", "pig", "zipig",
-                                   "gpig", "zigpig", "bell", "zibell", "gwaring")
+                                   "gpig", "zigpig", "bell", "zibell", "gwaring",
+                                   "edw", "dweibull", "kies")
   is_zi <- obj$family %in% c("ziegpd", "zidegpd")
   is_pig <- obj$family %in% c("pig", "zipig")
   is_gpig <- obj$family %in% c("gpig", "zigpig")
@@ -393,6 +394,12 @@ plot.distfit <- function(x, ...) {
     dfun <- function(xv) stats::dpois(xv, est$mu)
     pfun <- function(qv) stats::ppois(qv, est$mu)
     qfun <- function(pv) stats::qpois(pv, est$mu)
+  } else if (obj$family %in% c("edw", "dweibull", "kies")) {
+    a_e <- if (obj$family == "dweibull") est[["b"]] else est[["alpha"]]
+    M_e <- if (obj$family == "kies") est[["endpoint"]] else Inf
+    dfun <- function(xv) dkies(xv, est[["scale"]], est[["b"]], a_e, M_e)
+    pfun <- function(qv) pkies(qv, est[["scale"]], est[["b"]], a_e, M_e)
+    qfun <- function(pv) qkies(pv, est[["scale"]], est[["b"]], a_e, M_e)
   } else if (is_gwaring) {
     dfun <- function(xv) dgwaring(xv, mu = mu, k = k_gw, rho = rho_gw)
     pfun <- function(qv) pgwaring(qv, mu = mu, k = k_gw, rho = rho_gw)

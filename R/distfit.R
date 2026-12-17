@@ -26,7 +26,11 @@
 #'   ignored), "zigpig" (zero-inflated GPIG), "bell" (Bell distribution of
 #'   Castellares et al. 2018, native \code{theta} parameterisation; \code{type}
 #'   ignored), "zibell" (zero-inflated Bell), "gwaring" (generalised Waring;
-#'   \code{type} ignored), "begpd" (bivariate EGPD),
+#'   \code{type} ignored), "edw" (exponentiated discrete Weibull, parameters
+#'   \code{scale}, \code{b}, \code{alpha}; see \code{\link{dedw}}), "dweibull" (the
+#'   discrete Weibull, EDW with \code{alpha = b}: \code{scale}, \code{b}), "kies"
+#'   (discretised exponentiated Kies with a known endpoint, which must be given as
+#'   \code{fix.arg = list(endpoint = M)}; see \code{\link{dkies}}), "begpd" (bivariate EGPD),
 #'   "bdegpd" (\[Experimental\] bivariate
 #'   discrete EGPD), "bzidegpd" (\[Experimental\] zero-inflated bivariate
 #'   discrete EGPD), "mdgpd" (\[Experimental\] multivariate MDGPD via
@@ -252,7 +256,8 @@
 distfit <- function(x, type = 1,
                     family = c("egpd", "degpd", "ziegpd", "zidegpd",
                                "cpegpd", "cpdegpd", "pig", "zipig",
-                               "gpig", "zigpig", "bell", "zibell", "gwaring", "begpd",
+                               "gpig", "zigpig", "bell", "zibell", "gwaring",
+                               "edw", "dweibull", "kies", "begpd",
                                "bdegpd", "bzidegpd",
                                "mdgpd", "zimdgpd"),
                     method = c("mle", "bernstein", "neuralbayes"),
@@ -348,6 +353,17 @@ distfit <- function(x, type = 1,
     stop("No free parameters to estimate")
 
   fixed <- as.list(fix.arg)
+  if (family == "kies") {
+    if (is.null(fixed$endpoint))
+      stop("family = 'kies' needs its known endpoint: fix.arg = list(endpoint = M). ",
+           "Estimated endpoints are not implemented.", call. = FALSE)
+    .kies_check_support(x, rep(fixed$endpoint, length(x)))
+    cells <- ceiling(fixed$endpoint)
+    if (length(free_spec) > cells - 1)
+      stop("Fixed Kies support has ", cells, " cell(s): at most ", cells - 1,
+           " parameter combinations are identifiable. Fix additional parameters.",
+           call. = FALSE)
+  }
   if (family %in% c("bell", "zibell") && !any(x > 0) && "theta" %in% names(free_spec))
     stop("No interior Bell maximum for an all-zero sample; the likelihood is ",
          "maximized only in the boundary limit.", call. = FALSE)
@@ -456,6 +472,12 @@ distfit <- function(x, type = 1,
          convergence = 0L)
   if (!binary && !thinned && !weight2 && length(theta0) && nm && is.finite(opt$value) && opt$value < 1e20)
     opt <- run(opt$par)
+  ## EDW, discrete Weibull, Kies: Newton steps with the native score and exact Hessian
+  ## (their log-scale parameters are the kernel's link predictors), from the optimiser's
+  ## solution; kept only if they improve the likelihood.
+  if (family %in% c("edw", "dweibull", "kies") && length(theta0) && is.finite(opt$value) &&
+      opt$value < 1e20 && !any(is.finite(dots$lower)) && !any(is.finite(dots$upper)))
+    opt <- .distfit_edwk_polish(opt, x, family, fixed, free_spec)
   ## A small gradient on the equal-power ridge need not be a maximum.
   ## Refit only if separating the two powers demonstrates a better
   ## *actual* likelihood, not merely an indefinite numerical Hessian.
@@ -647,7 +669,8 @@ distfit <- function(x, type = 1,
 fitegpd <- function(x, type = 1,
                     family = c("egpd", "degpd", "ziegpd", "zidegpd",
                                "cpegpd", "cpdegpd", "pig", "zipig",
-                               "gpig", "zigpig", "bell", "zibell", "gwaring", "begpd",
+                               "gpig", "zigpig", "bell", "zibell", "gwaring",
+                               "edw", "dweibull", "kies", "begpd",
                                "bdegpd", "bzidegpd",
                                "mdgpd", "zimdgpd"),
                     method = c("mle", "bernstein", "neuralbayes"),
@@ -1072,7 +1095,8 @@ fitegpd <- function(x, type = 1,
 
 ## Univariate families whose observations are counts (a pmf, so log-lik <= 0).
 .distfit_discrete_families <- c("degpd", "zidegpd", "cpdegpd", "pig", "zipig",
-                                "gpig", "zigpig", "bell", "zibell", "gwaring")
+                                "gpig", "zigpig", "bell", "zibell", "gwaring",
+                                "edw", "dweibull", "kies")
 
 ## Check a user-supplied `start` or `fix.arg`: a list (or numeric vector) whose
 ## values all carry the unique name of their parameter, each a single finite number
@@ -1156,6 +1180,17 @@ fitegpd <- function(x, type = 1,
     return(list(mu  = list(transform = "log"),
                 k   = list(transform = "log"),
                 rho = list(transform = "log")))
+  }
+
+  ## EDW (R/edw_kies.R): scale, Weibull shape b and lower-tail power alpha, all on the
+  ## log scale (the link predictors of egpd(family = "edw")); the discrete Weibull ties
+  ## alpha = b; Kies adds its latent endpoint, which must be held by fix.arg (estimated
+  ## endpoints are not implemented). The G-transformation `type` does not apply.
+  if (family %in% c("edw", "dweibull", "kies")) {
+    spec <- list(scale = list(transform = "log"), b = list(transform = "log"))
+    if (family != "dweibull") spec$alpha <- list(transform = "log")
+    if (family == "kies") spec$endpoint <- list(transform = "log")
+    return(spec)
   }
 
   ## Bell / ZIBell (Castellares et al. 2018), native theta parameterisation:
@@ -1303,6 +1338,25 @@ fitegpd <- function(x, type = 1,
     return(list(mu  = max(xm, 0.1),
                 k   = 1,
                 rho = min(max(rho0, 1.2), 20))[names(spec)])
+  }
+
+  ## EDW, discrete Weibull, Kies: the best by likelihood of the section 7.3 grid (a
+  ## discrete Weibull pilot, then b in 0.75, 1, 2, 5, 15 with alpha = b and alpha = 1).
+  if (family %in% c("edw", "dweibull", "kies")) {
+    M <- if (family == "kies") fixed$endpoint else Inf
+    tied <- family == "dweibull"
+    grid <- .edwk_grid(xclean, M, tied)
+    nm3 <- c("scale", "b", "alpha")[seq_len(ncol(grid))]
+    fx <- fixed[intersect(names(fixed), nm3)]
+    nll <- vapply(seq_len(nrow(grid)), function(i) {
+      p <- as.list(stats::setNames(exp(grid[i, ]), nm3))
+      p[names(fx)] <- fx
+      a <- if (tied) p$b else p$alpha
+      v <- -sum(.edwk_d(xclean, p$scale, p$b, a, M, TRUE))
+      if (is.finite(v)) v else Inf
+    }, 0)
+    st <- as.list(stats::setNames(exp(grid[which.min(nll), ]), nm3))
+    return(st[intersect(names(spec), nm3)])
   }
 
   ## Bell / ZIBell: seed the native theta at the MLE theta.hat = W0(ybar).
@@ -1483,6 +1537,15 @@ fitegpd <- function(x, type = 1,
   ## Merge with fixed args
   all_par <- as.list(c(par, unlist(fix.arg)))
 
+  ## EDW, discrete Weibull, Kies (endpoint held by fix.arg)
+  if (family %in% c("edw", "dweibull", "kies")) {
+    a <- if (family == "dweibull") all_par[["b"]] else all_par[["alpha"]]
+    M <- if (family == "kies") all_par[["endpoint"]] else Inf
+    nll <- -sum(.edwk_d(x, all_par[["scale"]], all_par[["b"]], a, M, TRUE))
+    if (!is.finite(nll)) return(1e20)
+    return(nll)
+  }
+
   ## Generalized Waring. dgwaring() rejects rho <= 1 outright, so the tryCatch is
   ## what enforces the constraint: an out-of-range proposal scores 1e20 rather than
   ## stopping the optimisation.
@@ -1591,4 +1654,65 @@ fitegpd <- function(x, type = 1,
   if (soft) ll <- pmax(ifelse(is.na(ll), -Inf, ll), log(.Machine$double.xmin))
   if (any(!is.finite(ll))) return(1e20)
   -sum(ll)
+}
+
+## Newton polish of an EDW, discrete Weibull or Kies MLE on the log scale of its free
+## parameters, with the native score and exact Hessian (src/edw_kies.cpp), damped by step
+## halving; returns `opt` with the improved par and value (unchanged if no step helps).
+.distfit_edwk_polish <- function(opt, x, family, fixed, spec) {
+  tied <- family == "dweibull"
+  nm3 <- if (tied) c("scale", "b") else c("scale", "b", "alpha")
+  free <- match(names(spec), nm3)
+  if (anyNA(free)) return(opt)
+  M <- if (family == "kies") fixed$endpoint else Inf
+  n <- length(x)
+  pins <- fixed[intersect(names(fixed), nm3)]
+  full <- function(theta) {
+    out <- stats::setNames(numeric(length(nm3)), nm3)
+    for (nm in names(pins)) out[[nm]] <- log(pins[[nm]])
+    out[names(spec)] <- theta
+    out
+  }
+  ld <- list(X = rep(list(matrix(1, n, 1)), length(nm3)), y = cbind(x),
+             idpars = seq_along(nm3), dupid = 0L, duplicate = 0L,
+             offsets = rep(list(numeric(0)), length(nm3)), censored = FALSE,
+             endpoint = if (is.finite(M)) M else NULL)
+  fns <- if (tied) .dweibull1fns else .edw1fns
+  f <- function(theta) fns$d0(full(theta), ld)
+  th <- opt$par
+  v <- f(th)
+  if (!is.finite(v)) return(opt)
+  np <- length(nm3)
+  for (it in 1:50) {
+    d <- colSums(fns$d120(full(th), ld))
+    g <- d[seq_len(np)][free]
+    H <- matrix(0, np, np)
+    k <- np
+    for (i in seq_len(np)) for (j in i:np) {
+      k <- k + 1L
+      H[i, j] <- H[j, i] <- d[k]
+    }
+    H <- H[free, free, drop = FALSE]
+    st <- tryCatch(solve(H, g), error = function(e) NULL)
+    if (is.null(st) || any(!is.finite(st)) || sum(st * g) <= 0) st <- g / max(1, sqrt(sum(g^2)))
+    improved <- FALSE
+    for (k in 0:30) {
+      cand <- th - st / 2^k
+      fv <- f(cand)
+      if (is.finite(fv) && fv < v) {
+        improved <- TRUE
+        break
+      }
+    }
+    if (!improved) break
+    dv <- v - fv
+    th <- cand
+    v <- fv
+    if (dv < 1e-13 * (1 + abs(v))) break
+  }
+  if (v < opt$value) {
+    opt$par[] <- th
+    opt$value <- v
+  }
+  opt
 }

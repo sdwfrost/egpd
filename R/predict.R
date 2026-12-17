@@ -188,6 +188,12 @@
       out[, j] <- vapply(seq_len(ndat), function(i) qgwaring(pj, mu = pars$mu[i], k = pars$k[i], rho = pars$rho[i]), numeric(1))
     } else if (family == "plnorm") {
       out[, j] <- vapply(seq_len(ndat), function(i) qpoislnorm(pj, mu = pars$mu[i], sigma = pars$sigma[i]), numeric(1))
+    } else if (family == "edw") {
+      out[, j] <- qedw(rep(pj, ndat), pars$scale, pars$b, pars$alpha)
+    } else if (family == "dweibull") {
+      out[, j] <- qedw(rep(pj, ndat), pars$scale, pars$b, pars$b)
+    } else if (family == "kies") {
+      out[, j] <- qkies(rep(pj, ndat), pars$scale, pars$b, pars$alpha, pars$endpoint)
     } else {
       stop("invalid family for quantile prediction")
     }
@@ -371,6 +377,9 @@ if (type %in% c("response", "quantile")) {
     names(std.err) <- nms
 
   out <- .egpd_clamp_response(out, family, bd)
+  ## EDW and Kies: the derived kappa = alpha / b, and the known Kies endpoint of each row
+  if (family %in% .edwk_families)
+    out <- .edwk_response_extra(out, object, if (got.newdata) newdata else NULL, ndat)
 
   if (type == "quantile") {
 
@@ -433,8 +442,8 @@ return(out)
 #' \code{"pig"}, \code{"zipig"}, \code{"gpig"}, \code{"gpignat"},
 #' \code{"zigpig"}, \code{"zigpignat"}, \code{"bell"}, \code{"bellnat"},
 #' \code{"zibell"}, \code{"zibellnat"}, \code{"cmp"}, \code{"prl"},
-#' \code{"gpois"}, \code{"gwaring"}, \code{"ztgwaring"} and
-#' \code{"plnorm"}. The fit must keep its data (the default
+#' \code{"gpois"}, \code{"gwaring"}, \code{"ztgwaring"}, \code{"plnorm"},
+#' \code{"edw"}, \code{"dweibull"} and \code{"kies"}. The fit must keep its data (the default
 #' \code{removeData = FALSE}). A non-\code{NULL} \code{seed} is passed to
 #' \code{\link{set.seed}}, so it resets the global random number stream.
 #'
@@ -479,7 +488,8 @@ rqresid.egpd <- function(object, seed = NULL, ...) {
                  gpignat = pgpig, zigpig = pZIGPIG, zigpignat = pzigpig,
                  bell = pBELL, bellnat = pbell, zibell = pZIBELL, zibellnat = pzibell,
                  cmp = pcmp, prl = pprl, gpois = pgpois, gwaring = , ztgwaring = pgwaring,
-                 plnorm = ppoislnorm, stop("rqresid not implemented for family '", family, "'"))
+                 plnorm = ppoislnorm, edw = , dweibull = pedw, kies = pkies,
+                 stop("rqresid not implemented for family '", family, "'"))
   args <- switch(family,
     egpd = , degpd = , zidegpd = , ztdegpd = .egpd_dist_args(pars, object$likfns$m),
     comppareto = c(list(spec = object$likfns$spec),
@@ -488,6 +498,9 @@ rqresid.egpd <- function(object, seed = NULL, ...) {
     zigpig = list(mu = pars$mu, sigma = pars$a, nu = pars$c, tau = pars$pi),
     zibell = list(mu = pars$mu, sigma = pars$pi),
     prl = list(tau = .prl_tau_from_mu(pars$mu)),
+    edw = list(scale = pars$scale, b = pars$b, alpha = pars$alpha),
+    dweibull = list(scale = pars$scale, b = pars$b, alpha = pars$b),
+    kies = list(scale = pars$scale, b = pars$b, alpha = pars$alpha, endpoint = pars$endpoint),
     as.list(pars))
   if (family == "zidegpd") args$pi <- pars$pi
   base <- function(q, i, lower) {

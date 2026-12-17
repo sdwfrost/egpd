@@ -29,7 +29,8 @@ egpd(
   sp = NULL,
   gamma = 1,
   fixed = list(),
-  restarts = TRUE
+  restarts = TRUE,
+  kies.args = list()
 )
 }
 \arguments{
@@ -70,8 +71,19 @@ across parameters before fitting.}
 \code{"gpig"}, \code{"gpignat"}, \code{"zigpig"}, \code{"zigpignat"},
 \code{"bell"}, \code{"bellnat"}, \code{"zibell"}, \code{"zibellnat"},
 \code{"cmp"}, \code{"prl"}, \code{"gpois"}, \code{"gwaring"},
-\code{"ztdegpd"}, \code{"ztgwaring"}, \code{"plnorm"}, \code{"comppareto"},
-or \code{"custom"}.
+\code{"ztdegpd"}, \code{"ztgwaring"}, \code{"plnorm"}, \code{"edw"},
+\code{"dweibull"}, \code{"kies"}, \code{"comppareto"}, or \code{"custom"}.
+\code{"edw"} is the exponentiated discrete Weibull (\code{\link{dedw}}) with
+predictors \code{(lscale, lb, lalpha)}, the logs of the scale \eqn{s}, the Weibull
+shape \eqn{b} and the lower-tail power \eqn{\alpha} (\eqn{\kappa = \alpha / b}):
+an unbounded tail lighter than geometric for \eqn{b > 1}. \code{"dweibull"} is
+its discrete Weibull restriction \eqn{\alpha = b} on every row, with predictors
+\code{(lscale, lb)}. \code{"kies"} is the discretised exponentiated Kies law
+(\code{\link{dkies}}), with the predictors of \code{"edw"} and a known endpoint
+given by \code{kies.args}. Their third and fourth derivatives for smoothing
+parameter selection are analytic. \code{predict(type = "response")} returns
+\code{scale}, \code{b}, \code{alpha} and the derived \code{kappa} (for Kies also
+\code{endpoint} and \code{max_count}); the scale is not the mean of the counts.
 Continuous zero-inflated EGPD utilities are provided elsewhere in the
 package, but are not fitted via \code{egpd()}.}
 
@@ -449,7 +461,26 @@ whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
   local convergence check, not a restart or a regularity guarantee for standard
   errors. A rate driven to zero is distinguished from a finite kink optimum.
   This check does not certify varying splice coefficients, curvature-sandwich
-  transformations, or the outer REML search.}
+  transformations, or the outer REML search.
+
+  For \code{"edw"}, \code{"dweibull"} and \code{"kies"} the default start is the
+  best, by the intercept-only likelihood polished by Newton steps, of a discrete
+  Weibull regression pilot (a regression of \eqn{\log(-\log(1 - \hat F))} on the
+  log edge, \eqn{\log(z/(1 - z/M))} for Kies) and a grid: \eqn{b} in 0.75, 1, 2, 5
+  and 15 with \eqn{\alpha = b} and \eqn{\alpha = 1} (\eqn{b} only for the discrete
+  Weibull), the scale putting the latent median at the midpoint of the median cell.
+  With \code{restarts = TRUE} every grid point is also a full fit, and the best
+  converged fit by the criterion above is returned. A marginal start can be far
+  from the conditional law once a smooth carries the scale.}
+
+\item{kies.args}{for \code{family = "kies"}, the known endpoint policy: exactly one
+of \code{endpoint}, the latent endpoint \eqn{M} (a positive number, or the name of
+a numeric column of \code{data} for row-specific endpoints), or \code{max_count},
+the largest possible count \eqn{N} (a non-negative integer or a column name), which
+means \eqn{M = N + 1}. An observation with \eqn{y \ge M} is an error naming its
+row; rows with a missing endpoint are omitted with a warning. A column is required
+again in \code{newdata} at prediction and is never recycled from the training
+rows; a scalar is reused. Estimated endpoints are not implemented.}
 }
 \value{
 An object of class \code{egpd}. Among its components, \code{logLik} is

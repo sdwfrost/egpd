@@ -185,6 +185,8 @@ reference:
       - prl
       - gpois
       - gwaring
+      - edw
+      - kies
       - poislnorm
 
   - title: "Bivariate BEGPD"
