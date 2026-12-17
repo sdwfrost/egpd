@@ -2,6 +2,50 @@
 
 ## Bug fixes
 
+### Staged restarts from several shapes; a multi-penalty log-determinant failure
+
+* The staged restart now runs from several held shapes, not only `xi = 0`.
+  For a DEGPD, zero-truncated DEGPD or continuous EGPD fit with smooths whose
+  shape can be negative, the model is fitted with the shape held at each of
+  `getOption("egpd.degpd.staged.xi")` and then freed from each fit. The
+  default values are 0, -0.5, -0.25, 0.25, 0.5 and 1; under a lower bound
+  `xi.min`, only the values above it are used. A negative held shape starts
+  with the support endpoint at 1.5 times the largest observation.
+  The single start from 0 was not enough with richer mean models:
+  - With a season-by-era tensor smooth, `te(t, season)`, on the Tycho
+    national series, hepatitis B stopped at `xi = -0.47`. The start staged
+    from 0.25 reaches `xi = 0.44` with a REML criterion 183 units lower (AIC
+    347 lower).
+  - Meningitis improves by 132 REML units from the start staged at -0.5.
+  - On the climate ladder, the national malaria and Lyme fits with lagged
+    climate ended in the non-regular corner from every other start, and
+    reach regular optima from 0.25 and 0.5.
+  Each value costs a fit with the shape held fixed and one full start, so
+  DEGPD fits with smooths take longer. `options(egpd.degpd.staged.xi = 0)`
+  restores the single staged start, and `options(egpd.degpd.staged =
+  "auto")` and `"never"` work as before.
+  A staged fit that is not a regular maximum is dropped whenever another
+  start has already reached a regular fit. Such a fit would otherwise switch
+  the comparison of all starts from the REML criterion to the
+  log-likelihood. On one simulated continuous model-4 fit, that made the
+  comparison pick a REML criterion 1.46 worse.
+
+* The log-determinant of a smooth's multi-penalty matrix could fail with
+  "Error computing Omega in logdetS_multi". This happened with very badly
+  scaled penalties: on the Tycho rabies series, which has a 32-year
+  reporting gap, the two `te(t, season)` penalties have norms near 1e12.
+  - **Cause:** the penalties are restricted to their structural range. That
+    restriction used the lambda-weighted sum of the penalties whenever the
+    sum resolved *at least* the structural rank. Here it resolved one more,
+    noise, direction (rank 46 against 45). The transformation loop was then
+    left one dimension short and ran out of penalties.
+  - **Fix:** the lambda-weighted sum is now used only when its rank equals
+    the structural rank, and the loop stops when no penalties are left.
+  - **Effect:** the series now fits under both the DEGPD and the generalized
+    Waring. Fits where the extra direction occurred without an error had a
+    spurious small eigenvalue in log|S|, and hence a slightly wrong REML
+    criterion; they change accordingly.
+
 ### Discrete EGPD at a bounded tail (`xi < 0`)
 
 * A count at or beyond the support endpoint `M = -sigma/xi` now has native
