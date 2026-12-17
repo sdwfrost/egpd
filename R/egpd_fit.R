@@ -297,10 +297,16 @@
 #'   counts, the largest count plus one), combined with the two fills above and a sharp
 #'   carrier (\eqn{\log\kappa = \log 8}; for continuous model 2 on \eqn{\kappa_1}
 #'   only), mapped onto the shifted log link under a bound. With smooth terms there is
-#'   also a staged start (when the shape can be 0): the model is fitted with the shape
-#'   held at 0, and the shape is then freed from that fit's coefficients and smoothing
-#'   parameters (\code{options(egpd.degpd.staged = "auto")} runs it only when no other
-#'   start reached a regular fit, \code{"never"} skips it). A converged fit in the
+#'   also staged starts (when the shape can be 0): the model is fitted with the shape
+#'   held at each of \code{getOption("egpd.degpd.staged.xi")} (default 0, -0.5, -0.25,
+#'   0.25, 0.5 and 1; under a lower bound \code{xi.min}, those above it), and the shape
+#'   is then freed from each fit's coefficients and smoothing parameters
+#'   (\code{options(egpd.degpd.staged = "auto")} runs them only when no other start
+#'   reached a regular fit, \code{"never"} skips them, and
+#'   \code{options(egpd.degpd.staged.xi = 0)} keeps a single one). With a season-by-era
+#'   tensor smooth on the Tycho hepatitis B series, for example, only the start staged
+#'   from \eqn{\xi = 0.25} reaches the optimum (\eqn{\xi = 0.44}, REML criterion 183
+#'   units below the fit at \eqn{\xi = -0.47} the other starts end at). A converged fit in the
 #'   non-regular corner (see \code{nonregular}) is returned only when no start
 #'   reached a regular fit, with a warning. (On 10 of 28 hurdle series -- OpenDengue
 #'   weekly, Tycho smallpox, the climate malaria regions -- the zero-truncated DEGPD's
@@ -825,14 +831,45 @@ if (isTRUE(restarts) && is.null(inits) &&
     if (trace > 0 && !want_staged && staged == "auto" && staged_ok &&
         !xi_pinned && !is.null(proto) && length(proto$sp))
       message(toupper(family), " restarts: a start reached a regular fit; the staged start is not needed.")
+    ## One staged start per shape in `egpd.degpd.staged.xi` (default 0, -0.5, -0.25, 0.25,
+    ## 0.5 and 1), each from a fit with the shape held at that value. A single staged
+    ## shape (0) was not enough with richer mean models. On the 33 Tycho national series
+    ## with a season-by-era tensor smooth, te(t, season), hepatitis B stopped at
+    ## xi = -0.47 (negREML 11028.9) and meningitis at negREML 3382.8, while the staged
+    ## starts from xi = 0.25 and xi = -0.5 reach 10846.0 (xi = 0.44) and 3251.1. On the
+    ## 15-cell climate ladder, the national malaria and Lyme fits with lagged climate
+    ## ended in the non-regular corner from every other start, and those from xi = 0.25
+    ## and 0.5 reach regular optima. Each value won somewhere; each costs a fit with the
+    ## shape held fixed and one full start. A negative held shape starts with the
+    ## endpoint at 1.5 times the largest observation, like the bounded-tail starts.
+    ## Under a lower bound xi.min only the values above it are used.
     if (want_staged && staged_ok && !xi_pinned &&
         !is.null(proto) && length(proto$sp)) {
-      v0 <- 0
-      .rng_restore(rng0)
-      f1 <- tryCatch(suppressWarnings(fit_start(NULL, fx = c(fixed, list(xi = v0)))),
-                     error = function(e) NULL)
-      if (!is.null(f1) && isTRUE(f1$convergence == 0L)) {
-        nb <- vapply(proto$likdata$X, ncol, 1L)
+      vs <- getOption("egpd.degpd.staged.xi", c(0, -0.5, -0.25, 0.25, 0.5, 1))
+      if (!is.numeric(vs) || !length(vs) || anyNA(vs))
+        stop("options(egpd.degpd.staged.xi) must be a numeric vector of shape values", call. = FALSE)
+      ## (xmin is a bound only under the shifted log link; the identity link allows any xi > -1)
+      vs <- unique(vs[vs > (if (shifted) xmin else -1)])
+      nb <- vapply(proto$likdata$X, ncol, 1L)
+      ## Fits are compared by their REML criterion only while every one of them is a
+      ## regular maximum (.start_criterion, .reml_regular); a single irregular fit
+      ## switches the comparison to the log-likelihood. A staged fit that is not regular
+      ## (a predictor on a link boundary, a non-positive-definite penalised Hessian) is
+      ## therefore dropped when the other starts already reached a regular fit, or it
+      ## would change the criterion for all of them: on a simulated continuous model-4
+      ## fit (test-audit-restart-r5, seed 7) one such fit made the comparison pick a
+      ## REML criterion 1.46 worse than the default start's.
+      reml_mode <- !is.null(proto$Sdata) && !identical(proto$likdata$outer, "fixed") &&
+        !isTRUE(proto$likdata$adjust > 0)
+      some_regular <- reml_mode && any(vapply(cand[converged()], .reml_regular, logical(1)))
+      for (v0 in vs) {
+        s0 <- if (v0 < 0 && is.finite(ymax) && ymax > 0)
+          .eta_start(c(log(abs(v0) * 1.5 * (if (cont) ymax else ymax + 1)), shape_eta(v0),
+                       rep(0, nrest)))
+        .rng_restore(rng0)
+        f1 <- tryCatch(suppressWarnings(fit_start(s0, fx = c(fixed, list(xi = v0)))),
+                       error = function(e) NULL)
+        if (is.null(f1) || !isTRUE(f1$convergence == 0L)) next
         b1 <- split(unlist(f1$coefficients),
                     factor(f1$likdata$idpars, levels = seq_along(f1$likdata$X)))
         blocks <- lapply(seq_along(nb), function(i)
@@ -842,7 +879,14 @@ if (isTRUE(restarts) && is.null(inits) &&
           starts[[k]] <- structure(as.numeric(unlist(blocks)), egpd.full.coef = TRUE)
           rho1 <- if (length(f1$sp) == length(proto$sp)) log(f1$sp) else rho0
           cand[k] <- list(run_start(k, rho = rho1))
-          if (trace > 0) message(toupper(family), " restarts: staged start from the fit with xi held at 0.")
+          zk <- cand[[k]]
+          if (trace > 0) message(toupper(family), " restarts: staged start from the fit with xi held at ",
+                                 format(v0), ".")
+          if (some_regular && !is.null(zk) && isTRUE(zk$convergence == 0L) && !.reml_regular(zk)) {
+            cand[k] <- list(NULL)
+            if (trace > 0) message(toupper(family), " restarts: the staged fit from xi = ", format(v0),
+                                   " is not a regular maximum; dropped.")
+          }
         }
       }
     }

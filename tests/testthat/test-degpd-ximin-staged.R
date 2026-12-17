@@ -103,7 +103,9 @@ test_that("restarts add the staged start for a smooth DEGPD fit with a negative-
                                   degpd.args = list(m = 1, link = "identity"), trace = 1))
   expect_false(any(grepl("staged start from", m)))
   expect_true(any(grepl("staged start is not needed", m)))
-  expect_lte(as.numeric(z_all$negREML), as.numeric(z_auto$negREML) + 1e-6)
+  ## (fits within 0.01 of the best REML criterion count as one optimum, and the one with the
+  ## highest log-likelihood is returned, so "always" can return a criterion up to 0.01 higher)
+  expect_lte(as.numeric(z_all$negREML), as.numeric(z_auto$negREML) + 0.01)
   options(egpd.degpd.staged = NULL)
   ## not for the plain log link, nor with "never"
   expect_false(any(grepl("staged start", messages_of(

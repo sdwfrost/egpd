@@ -351,10 +351,16 @@ whichever spelling is used (\code{list(lkappa = 1)} also means kappa = 1).}
   counts, the largest count plus one), combined with the two fills above and a sharp
   carrier (\eqn{\log\kappa = \log 8}; for continuous model 2 on \eqn{\kappa_1}
   only), mapped onto the shifted log link under a bound. With smooth terms there is
-  also a staged start (when the shape can be 0): the model is fitted with the shape
-  held at 0, and the shape is then freed from that fit's coefficients and smoothing
-  parameters (\code{options(egpd.degpd.staged = "auto")} runs it only when no other
-  start reached a regular fit, \code{"never"} skips it). A converged fit in the
+  also staged starts (when the shape can be 0): the model is fitted with the shape
+  held at each of \code{getOption("egpd.degpd.staged.xi")} (default 0, -0.5, -0.25,
+  0.25, 0.5 and 1; under a lower bound \code{xi.min}, those above it), and the shape
+  is then freed from each fit's coefficients and smoothing parameters
+  (\code{options(egpd.degpd.staged = "auto")} runs them only when no other start
+  reached a regular fit, \code{"never"} skips them, and
+  \code{options(egpd.degpd.staged.xi = 0)} keeps a single one). With a season-by-era
+  tensor smooth on the Tycho hepatitis B series, for example, only the start staged
+  from \eqn{\xi = 0.25} reaches the optimum (\eqn{\xi = 0.44}, REML criterion 183
+  units below the fit at \eqn{\xi = -0.47} the other starts end at). A converged fit in the
   non-regular corner (see \code{nonregular}) is returned only when no start
   reached a regular fit, with a warning. (On 10 of 28 hurdle series -- OpenDengue
   weekly, Tycho smallpox, the climate malaria regions -- the zero-truncated DEGPD's

@@ -109,7 +109,13 @@ if (.rank(S) < q) {
   okay <- eS$values > max(eS$values) * .Machine$double.eps^.8
   eS0 <- eigen(Reduce("+", tS), symmetric=TRUE)
   okay0 <- eS0$values > max(eS0$values) * .Machine$double.eps^.8
-  if (sum(okay) < sum(okay0)) {
+  ## ... and only when it resolves exactly that space. With badly scaled penalties it can
+  ## also resolve more: on the Tycho rabies series (a 32-year reporting gap) the two
+  ## te(t, season) penalties have Frobenius norms near 1e12, the lambda-weighted sum had
+  ## numerical rank 46 of 49 against a structural rank of 45, and the extra (noise)
+  ## direction left the dominant penalties one short of the range below, so the loop ran
+  ## out of penalties and failed ("Error computing Omega in logdetS_multi").
+  if (sum(okay) != sum(okay0)) {
     eS <- eS0
     okay <- okay0
   }
@@ -164,6 +170,8 @@ while (cond) {
     Q <- Q - r
     gamma <- gammap
     transformed <- TRUE
+    ## every remaining penalty was dominant: nothing is left to separate
+    if (!length(gamma)) cond <- FALSE
   } else {
     cond <- FALSE
   }

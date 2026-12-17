@@ -102,8 +102,13 @@ test_that("continuous EGPD restarts: the default fit stands unless another start
   b <- r5_choice(-nr, ll, prefer_first = TRUE)
   expect_false(b == 1L)
   f <- egpd(fl, d, family = "egpd", egpd.args = list(m = 4))
-  expect_identical(f$coefficients, fits[[b]]$coefficients)
+  ## the restarted fit reaches that optimum, not the default fit's. A staged start (shape
+  ## held at a value, then freed) can reach the same optimum to within the 0.01 REML
+  ## tolerance with coefficients differing by about 3e-3 and, on some platforms, a higher
+  ## log-likelihood, and is then the one returned: compare the optimum, not the start
   expect_lt(f$negREML - min(nr), 0.01)
+  expect_gt(nr[1] - f$negREML, 0.3)
+  expect_equal(unname(f$coefficients), unname(fits[[b]]$coefficients), tolerance = 0.01)
 })
 
 test_that("with sp supplied, restarts keep the highest penalised log-likelihood", {
