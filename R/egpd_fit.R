@@ -38,8 +38,19 @@
 #'   \code{"gpig"}, \code{"gpignat"}, \code{"zigpig"}, \code{"zigpignat"},
 #'   \code{"bell"}, \code{"bellnat"}, \code{"zibell"}, \code{"zibellnat"},
 #'   \code{"cmp"}, \code{"prl"}, \code{"gpois"}, \code{"gwaring"},
-#'   \code{"ztdegpd"}, \code{"ztgwaring"}, \code{"plnorm"}, \code{"comppareto"},
-#'   or \code{"custom"}.
+#'   \code{"ztdegpd"}, \code{"ztgwaring"}, \code{"plnorm"}, \code{"edw"},
+#'   \code{"dweibull"}, \code{"kies"}, \code{"comppareto"}, or \code{"custom"}.
+#'   \code{"edw"} is the exponentiated discrete Weibull (\code{\link{dedw}}) with
+#'   predictors \code{(lscale, lb, lalpha)}, the logs of the scale \eqn{s}, the Weibull
+#'   shape \eqn{b} and the lower-tail power \eqn{\alpha} (\eqn{\kappa = \alpha / b}):
+#'   an unbounded tail lighter than geometric for \eqn{b > 1}. \code{"dweibull"} is
+#'   its discrete Weibull restriction \eqn{\alpha = b} on every row, with predictors
+#'   \code{(lscale, lb)}. \code{"kies"} is the discretised exponentiated Kies law
+#'   (\code{\link{dkies}}), with the predictors of \code{"edw"} and a known endpoint
+#'   given by \code{kies.args}. Their third and fourth derivatives for smoothing
+#'   parameter selection are analytic. \code{predict(type = "response")} returns
+#'   \code{scale}, \code{b}, \code{alpha} and the derived \code{kappa} (for Kies also
+#'   \code{endpoint} and \code{max_count}); the scale is not the mean of the counts.
 #'   Continuous zero-inflated EGPD utilities are provided elsewhere in the
 #'   package, but are not fitted via \code{egpd()}.
 #' @param correctV logical: should variance-covariance matrix account for smoothing parameter uncertainty? Defaults to TRUE
@@ -397,6 +408,24 @@
 #'   This check does not certify varying splice coefficients, curvature-sandwich
 #'   transformations, or the outer REML search.
 #'
+#'   For \code{"edw"}, \code{"dweibull"} and \code{"kies"} the default start is the
+#'   best, by the intercept-only likelihood polished by Newton steps, of a discrete
+#'   Weibull regression pilot (a regression of \eqn{\log(-\log(1 - \hat F))} on the
+#'   log edge, \eqn{\log(z/(1 - z/M))} for Kies) and a grid: \eqn{b} in 0.75, 1, 2, 5
+#'   and 15 with \eqn{\alpha = b} and \eqn{\alpha = 1} (\eqn{b} only for the discrete
+#'   Weibull), the scale putting the latent median at the midpoint of the median cell.
+#'   With \code{restarts = TRUE} every grid point is also a full fit, and the best
+#'   converged fit by the criterion above is returned. A marginal start can be far
+#'   from the conditional law once a smooth carries the scale.
+#' @param kies.args for \code{family = "kies"}, the known endpoint policy: exactly one
+#'   of \code{endpoint}, the latent endpoint \eqn{M} (a positive number, or the name of
+#'   a numeric column of \code{data} for row-specific endpoints), or \code{max_count},
+#'   the largest possible count \eqn{N} (a non-negative integer or a column name), which
+#'   means \eqn{M = N + 1}. An observation with \eqn{y \ge M} is an error naming its
+#'   row; rows with a missing endpoint are omitted with a warning. A column is required
+#'   again in \code{newdata} at prediction and is never recycled from the training
+#'   rows; a scalar is reused. Estimated endpoints are not implemented.
+#'
 #' @return An object of class \code{egpd}. Among its components, \code{logLik} is
 #'   the log-likelihood of the data at the fitted coefficients (not divided by
 #'   \code{gamma} or a sandwich adjustment factor; the adjusted value used for
@@ -569,7 +598,7 @@ inits=NULL, outer="bfgs", control=NULL, removeData=FALSE, trace=0,
 knots=NULL, maxdata=1e20, maxspline=1e20, compact=FALSE,
 egpd.args=list(), degpd.args=list(), zidegpd.args=list(), comppareto.args=list(),
 gpig.args=list(), sandwich.args=list(), custom.fns=list(), sp=NULL, gamma=1,
-fixed=list(), restarts=TRUE) {
+fixed=list(), restarts=TRUE, kies.args=list()) {
 
 if (!is.numeric(gamma) || length(gamma) != 1L || !is.finite(gamma) || gamma <= 0)
   stop("`gamma` must be a single positive number", call. = FALSE)
@@ -602,6 +631,10 @@ if (!is.null(cxi.min)) {
   if (family != "egpd")
     stop("`egpd.args$xi.min` is available for family = \"egpd\" only", call. = FALSE)
 }
+## family = "kies": the known endpoint policy (R/edw_kies.R), checked before any fit
+kies.policy <- if (identical(family, "kies")) .kies_policy(kies.args) else NULL
+if (!identical(family, "kies") && length(kies.args))
+  stop("`kies.args` is used only with family = \"kies\"", call. = FALSE)
 if (family == "degpd" && !is.null(degpd.args$m) &&
     (!is.numeric(degpd.args$m) || length(degpd.args$m) != 1L ||
      is.na(degpd.args$m) || !(degpd.args$m %in% 1:6)))
@@ -1001,6 +1034,102 @@ if (isTRUE(restarts) && is.null(inits) &&
   }
 }
 
+## EDW, the discrete Weibull and Kies (spec section 7.3): the default start (a discrete
+## Weibull pilot and a grid screened on the intercept-only likelihood, .edwk_inits) and
+## full fits from the grid itself -- b in 0.75, 1, 2, 5, 15 with alpha = b and alpha = 1
+## (b only for the discrete Weibull), the scale from the median cell -- and the best
+## converged fit by the criterion each optimised (.pick_start). A marginal start can be
+## far from the conditional law once a smooth carries the scale (conditional b of 7-9
+## where the marginal law looks geometric), so the starts are full fits, not screens.
+## Every start is the same model on the same data. Skipped with `inits` or
+## restarts = FALSE. With smoothing parameters to estimate, staged starts as well (below).
+if (isTRUE(restarts) && is.null(inits) && family %in% .edwk_families) {
+  yv <- tryCatch({
+    fl <- if (is.list(formula)) formula[[1]] else formula
+    if (length(fl) == 3L) eval(fl[[2L]], data, environment(fl)) else NULL
+  }, error = function(e) NULL)
+  Mv <- if (family == "kies")
+    tryCatch(.kies_endpoint(kies.policy, data), error = function(e) Inf) else Inf
+  rng0 <- .rng_freeze(NROW(data) > min(maxdata, maxspline))
+  fit_edwk_start <- function(s0, rho = rho0, fx = fixed) {
+    .rng_restore(rng0)
+    ws <- list()
+    f <- tryCatch(withCallingHandlers(
+      egpd(formula, data, family = family, correctV = correctV, rho0 = rho,
+           inits = s0, outer = outer, control = control,
+           removeData = removeData, trace = trace, knots = knots, maxdata = maxdata,
+           maxspline = maxspline, compact = compact, sandwich.args = sandwich.args,
+           sp = sp, gamma = gamma, fixed = fx, restarts = FALSE, kies.args = kies.args),
+      warning = function(w) {
+        ws[[length(ws) + 1L]] <<- w
+        invokeRestart("muffleWarning")
+      }), error = identity)
+    list(fit = f, warnings = ws)
+  }
+  primary <- fit_edwk_start(NULL)
+  starts <- list()
+  if (is.numeric(yv) && all(is.finite(yv[!is.na(yv)]))) {
+    ok <- !is.na(yv)
+    Mk <- if (length(Mv) > 1L) Mv[ok] else Mv
+    starts <- tryCatch(.edwk_restart_starts(yv[ok], Mk[!is.na(Mk)], family == "dweibull")[-1L],
+                       error = function(e) list())
+  }
+  ## starts that differ only in parameters held by `fixed` are the same start
+  fixed_idx <- if (length(fixed)) unique(suppressWarnings(vapply(names(fixed),
+    .match_param_name, integer(1), ptab = family.info$ptab))) else integer(0)
+  if (length(fixed_idx))
+    starts <- unique(lapply(starts, function(s0) .eta_start(replace(as.numeric(s0), fixed_idx, 0))))
+  cand <- c(list(primary), lapply(starts, fit_edwk_start))
+  ## Staged starts, for models with smoothing parameters: the model is fitted with b held
+  ## at 1, 2, 5 and 15, then b is freed from each fit's coefficients and smoothing
+  ## parameters. A start from intercepts with every smoothing parameter at its initial
+  ## value fits the marginal law first, and that can run along a degenerate ridge
+  ## (s -> 0, b -> 0, alpha -> Inf, with b log(1/s) and kappa growing together) before the
+  ## smoothness adapts: on the climate malaria national series (n = 135, counts 1895 to
+  ## 9240, smooth log scale) every start from intercepts stopped there, while each staged
+  ## start reaches the regular optimum (b = 13.0, logLik -1008.2).
+  ok_fit <- function(z) !inherits(z$fit, "error") && isTRUE(z$fit$convergence == 0L)
+  proto <- Find(function(z) !inherits(z$fit, "error"), cand)
+  smooth_model <- if (!is.null(proto)) length(proto$fit$sp) > 0L else is.null(sp)
+  if (smooth_model && !(2L %in% fixed_idx)) {
+    nb2 <- if (!is.null(proto)) ncol(proto$fit$likdata$X[[2L]]) else
+      .edwk_block_cols(formula[[2L]], data, knots)
+    for (b0 in c(1, 2, 5, 15)) {
+      held <- fit_edwk_start(NULL, fx = c(fixed, list(b = b0)))
+      if (!ok_fit(held) || !length(held$fit$sp)) next
+      b1 <- split(unlist(held$fit$coefficients),
+                  factor(held$fit$likdata$idpars, levels = seq_along(held$fit$likdata$X)))
+      b1[[2L]] <- c(log(b0), rep(0, nb2 - 1L))
+      s0 <- structure(as.numeric(unlist(b1)), egpd.full.coef = TRUE)
+      rho1 <- if (is.null(proto) || length(held$fit$sp) == length(proto$fit$sp))
+        log(held$fit$sp) else rho0
+      cand[[length(cand) + 1L]] <- fit_edwk_start(s0, rho = rho1)
+    }
+  }
+  fits <- lapply(cand, function(z) if (inherits(z$fit, "error")) NULL else z$fit)
+  keep <- which(vapply(fits, function(z) !is.null(z) && isTRUE(z$convergence == 0L) &&
+                         is.finite(as.numeric(z$logLik)), logical(1)))
+  if (!length(keep) && all(vapply(fits, is.null, logical(1)))) {
+    for (w in primary$warnings) warning(w)
+    stop(primary$fit)
+  }
+  ## regular fits first (.reml_regular), as for the DEGPD restarts
+  if (length(keep) > 1L && !is.null(fits[[keep[1L]]]$Sdata)) {
+    reg <- keep[vapply(fits[keep], .reml_regular, logical(1))]
+    if (length(reg)) keep <- reg
+  }
+  best <- if (length(keep)) .pick_start(fits, keep) else
+    which(!vapply(fits, is.null, logical(1)))[1L]
+  if (trace > 0)
+    message(sprintf("EDW restarts: %d starts, %d converged; kept start %d.",
+                    length(cand), length(keep), best))
+  if (!length(keep))
+    warning(sprintf("restarts: none of the %d starts converged; returning the first fit",
+                    length(cand)), call. = FALSE)
+  for (w in cand[[best]]$warnings) warning(w)
+  return(fits[[best]])
+}
+
 ## Screen on the actual rows of the first fit, after response materialisation,
 ## complete-case filtering and maxdata. Each full refit repeats the same setup.
 if (isTRUE(restarts) && is.null(inits) && family == "comppareto") {
@@ -1122,11 +1251,30 @@ if (family == "zidegpd" && is.null(inits) && length(response.name) == 1) {
   })
 }
 
+## Kies: the known endpoint of every row. An impossible count (y >= M) is an error naming
+## its row (of `data` as supplied); rows whose endpoint column is missing are omitted.
+if (family == "kies") {
+  .kM <- .kies_endpoint(kies.policy, data)
+  if (length(response.name) == 1L && is.numeric(data[[response.name]]))
+    .kies_check_support(data[[response.name]], .kM)
+  if (anyNA(.kM)) {
+    warning(sprintf("Omitting %d rows with a missing Kies %s.", sum(is.na(.kM)),
+                    kies.policy$type), call. = FALSE)
+    data <- data[!is.na(.kM), , drop = FALSE]
+  }
+}
+
 ## setup mgcv objects and data
 temp.data <- .setup.data(data, response.name, formula, family, family.info$nms,
   removeData, knots, maxdata, maxspline, compact, sandwich.args,
   tolower(outer), trace, gamma)
 data <- temp.data$data
+if (family == "kies") {
+  temp.data$lik.data$endpoint <- .kies_endpoint(kies.policy, data)
+  if (all(temp.data$lik.data$endpoint <= 1))
+    stop("Kies: every row has endpoint M <= 1, so every count is 0 and the law has no ",
+         "free parameter to estimate", call. = FALSE)
+}
 
 ## Only DEGPD's log-shape link supports a finite cap.
 temp.data$lik.data$xi.max <- xi.max
@@ -1247,6 +1395,9 @@ gams <- .swap(fit.reml, temp.data$gams, lik.data, VpVc, edf, has.penalty)
 ## add extra things that make an egpd object
 gams <- .finalise(gams, data, family.info$lik.fns, lik.data, S.data, fit.reml, VpVc, family, temp.data$gotsmooth, formula, response.name, removeData, edf, family.info$nms2)
 if (family %in% .gpig_families) gams$gpig.control <- .gpig_settings()
+
+## the known Kies endpoint policy, reused (never re-estimated) at prediction
+if (family == "kies") gams$kies <- kies.policy
 
 ## record any `fixed` pins so predict() can re-create their synthetic columns for
 ## newdata, and so the constraint is visible on the fitted object
@@ -1688,6 +1839,10 @@ if (type == "response")
   return(X)
 ## quantiles for every (observation, draw) pair at once
 dims <- dim(X[[1]])
+## the known Kies endpoint of each row, the same for every draw
+if (family == "kies")
+  X$endpoint <- matrix(.kies_predict_endpoint(object, if (missing(newdata)) NULL else newdata,
+                                              dims[1]), dims[1], dims[2])
 q <- .egpd_quantile(object, lapply(X, as.vector), probs)
 out <- lapply(seq_along(probs), function(j) matrix(q[, j], dims[1], dims[2],
                                                   dimnames = dimnames(X[[1]])) + threshold)

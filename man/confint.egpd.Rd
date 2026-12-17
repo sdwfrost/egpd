@@ -79,6 +79,10 @@ A matrix with columns \code{"lower"} and \code{"upper"}.
       \eqn{\rho > 1}, is evaluated by the likelihood (and reported by
       \code{\link{predict.egpd}}) as at least \eqn{1 + 10^{-6}}, so a lower
       limit that would fall below that is \eqn{1 + 10^{-6}}.
+      For \code{"edw"}, \code{"dweibull"} and \code{"kies"}, a Wald interval for a
+      coefficient of a linear predictor on a plateau of its link (component
+      \code{plateau} of the fit, e.g. \eqn{b \to \infty} or \eqn{\alpha \to 0},
+      where the parameter is not identified) is \code{NA}.
     \item Every other coefficient (slopes, smooth coefficients, and intercepts of
       predictors with covariates or varying offsets) gives an interval for the
       coefficient itself on the link scale; its row is named by the full

@@ -835,6 +835,163 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// edw1d0
+double edw1d0(const Rcpp::List& pars, const arma::mat& X1, const arma::mat& X2, const arma::mat& X3, arma::vec yvec, const arma::uvec& dupid, int dcate, const Rcpp::List& offsets, arma::vec M);
+RcppExport SEXP _egpd_edw1d0(SEXP parsSEXP, SEXP X1SEXP, SEXP X2SEXP, SEXP X3SEXP, SEXP yvecSEXP, SEXP dupidSEXP, SEXP dcateSEXP, SEXP offsetsSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X3(X3SEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type yvec(yvecSEXP);
+    Rcpp::traits::input_parameter< const arma::uvec& >::type dupid(dupidSEXP);
+    Rcpp::traits::input_parameter< int >::type dcate(dcateSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type offsets(offsetsSEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(edw1d0(pars, X1, X2, X3, yvec, dupid, dcate, offsets, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// edw1d12
+arma::mat edw1d12(const Rcpp::List& pars, const arma::mat& X1, const arma::mat& X2, const arma::mat& X3, arma::vec yvec, const arma::uvec& dupid, int dcate, const Rcpp::List& offsets, arma::vec M);
+RcppExport SEXP _egpd_edw1d12(SEXP parsSEXP, SEXP X1SEXP, SEXP X2SEXP, SEXP X3SEXP, SEXP yvecSEXP, SEXP dupidSEXP, SEXP dcateSEXP, SEXP offsetsSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X3(X3SEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type yvec(yvecSEXP);
+    Rcpp::traits::input_parameter< const arma::uvec& >::type dupid(dupidSEXP);
+    Rcpp::traits::input_parameter< int >::type dcate(dcateSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type offsets(offsetsSEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(edw1d12(pars, X1, X2, X3, yvec, dupid, dcate, offsets, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// edw1d34
+arma::mat edw1d34(const Rcpp::List& pars, const arma::mat& X1, const arma::mat& X2, const arma::mat& X3, arma::vec yvec, const arma::uvec& dupid, int dcate, const Rcpp::List& offsets, arma::vec M);
+RcppExport SEXP _egpd_edw1d34(SEXP parsSEXP, SEXP X1SEXP, SEXP X2SEXP, SEXP X3SEXP, SEXP yvecSEXP, SEXP dupidSEXP, SEXP dcateSEXP, SEXP offsetsSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X3(X3SEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type yvec(yvecSEXP);
+    Rcpp::traits::input_parameter< const arma::uvec& >::type dupid(dupidSEXP);
+    Rcpp::traits::input_parameter< int >::type dcate(dcateSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type offsets(offsetsSEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(edw1d34(pars, X1, X2, X3, yvec, dupid, dcate, offsets, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// dw1d0
+double dw1d0(const Rcpp::List& pars, const arma::mat& X1, const arma::mat& X2, arma::vec yvec, const arma::uvec& dupid, int dcate, const Rcpp::List& offsets, arma::vec M);
+RcppExport SEXP _egpd_dw1d0(SEXP parsSEXP, SEXP X1SEXP, SEXP X2SEXP, SEXP yvecSEXP, SEXP dupidSEXP, SEXP dcateSEXP, SEXP offsetsSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type yvec(yvecSEXP);
+    Rcpp::traits::input_parameter< const arma::uvec& >::type dupid(dupidSEXP);
+    Rcpp::traits::input_parameter< int >::type dcate(dcateSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type offsets(offsetsSEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(dw1d0(pars, X1, X2, yvec, dupid, dcate, offsets, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// dw1d12
+arma::mat dw1d12(const Rcpp::List& pars, const arma::mat& X1, const arma::mat& X2, arma::vec yvec, const arma::uvec& dupid, int dcate, const Rcpp::List& offsets, arma::vec M);
+RcppExport SEXP _egpd_dw1d12(SEXP parsSEXP, SEXP X1SEXP, SEXP X2SEXP, SEXP yvecSEXP, SEXP dupidSEXP, SEXP dcateSEXP, SEXP offsetsSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type yvec(yvecSEXP);
+    Rcpp::traits::input_parameter< const arma::uvec& >::type dupid(dupidSEXP);
+    Rcpp::traits::input_parameter< int >::type dcate(dcateSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type offsets(offsetsSEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(dw1d12(pars, X1, X2, yvec, dupid, dcate, offsets, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// dw1d34
+arma::mat dw1d34(const Rcpp::List& pars, const arma::mat& X1, const arma::mat& X2, arma::vec yvec, const arma::uvec& dupid, int dcate, const Rcpp::List& offsets, arma::vec M);
+RcppExport SEXP _egpd_dw1d34(SEXP parsSEXP, SEXP X1SEXP, SEXP X2SEXP, SEXP yvecSEXP, SEXP dupidSEXP, SEXP dcateSEXP, SEXP offsetsSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type yvec(yvecSEXP);
+    Rcpp::traits::input_parameter< const arma::uvec& >::type dupid(dupidSEXP);
+    Rcpp::traits::input_parameter< int >::type dcate(dcateSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type offsets(offsetsSEXP);
+    Rcpp::traits::input_parameter< arma::vec >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(dw1d34(pars, X1, X2, yvec, dupid, dcate, offsets, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// edw_logpmf_cpp
+Rcpp::NumericVector edw_logpmf_cpp(const Rcpp::NumericVector& y, const Rcpp::NumericVector& s, const Rcpp::NumericVector& b, const Rcpp::NumericVector& a, const Rcpp::NumericVector& M);
+RcppExport SEXP _egpd_edw_logpmf_cpp(SEXP ySEXP, SEXP sSEXP, SEXP bSEXP, SEXP aSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type s(sSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type b(bSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type a(aSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(edw_logpmf_cpp(y, s, b, a, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// edw_tails_cpp
+Rcpp::NumericMatrix edw_tails_cpp(const Rcpp::NumericVector& z, const Rcpp::NumericVector& s, const Rcpp::NumericVector& b, const Rcpp::NumericVector& a, const Rcpp::NumericVector& M);
+RcppExport SEXP _egpd_edw_tails_cpp(SEXP zSEXP, SEXP sSEXP, SEXP bSEXP, SEXP aSEXP, SEXP MSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type z(zSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type s(sSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type b(bSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type a(aSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type M(MSEXP);
+    rcpp_result_gen = Rcpp::wrap(edw_tails_cpp(z, s, b, a, M));
+    return rcpp_result_gen;
+END_RCPP
+}
+// edw_cell_cpp
+Rcpp::NumericMatrix edw_cell_cpp(const Rcpp::NumericVector& y, const Rcpp::NumericVector& ls, const Rcpp::NumericVector& lb, const Rcpp::NumericVector& la, const Rcpp::NumericVector& M, int deriv);
+RcppExport SEXP _egpd_edw_cell_cpp(SEXP ySEXP, SEXP lsSEXP, SEXP lbSEXP, SEXP laSEXP, SEXP MSEXP, SEXP derivSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type y(ySEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type ls(lsSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type lb(lbSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type la(laSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::NumericVector& >::type M(MSEXP);
+    Rcpp::traits::input_parameter< int >::type deriv(derivSEXP);
+    rcpp_result_gen = Rcpp::wrap(edw_cell_cpp(y, ls, lb, la, M, deriv));
+    return rcpp_result_gen;
+END_RCPP
+}
 // egpd_tb_moments_cpp
 Rcpp::NumericMatrix egpd_tb_moments_cpp(Rcpp::NumericVector kappa, Rcpp::NumericVector lo, Rcpp::NumericVector hi);
 RcppExport SEXP _egpd_egpd_tb_moments_cpp(SEXP kappaSEXP, SEXP loSEXP, SEXP hiSEXP) {
@@ -1988,6 +2145,15 @@ static const R_CallMethodDef CallEntries[] = {
     {"_egpd_degpd1_logpmf_cpp", (DL_FUNC) &_egpd_degpd1_logpmf_cpp, 4},
     {"_egpd_degpd1_ep_cpp", (DL_FUNC) &_egpd_degpd1_ep_cpp, 6},
     {"_egpd_degpd6_logpmf_cpp", (DL_FUNC) &_egpd_degpd6_logpmf_cpp, 6},
+    {"_egpd_edw1d0", (DL_FUNC) &_egpd_edw1d0, 9},
+    {"_egpd_edw1d12", (DL_FUNC) &_egpd_edw1d12, 9},
+    {"_egpd_edw1d34", (DL_FUNC) &_egpd_edw1d34, 9},
+    {"_egpd_dw1d0", (DL_FUNC) &_egpd_dw1d0, 8},
+    {"_egpd_dw1d12", (DL_FUNC) &_egpd_dw1d12, 8},
+    {"_egpd_dw1d34", (DL_FUNC) &_egpd_dw1d34, 8},
+    {"_egpd_edw_logpmf_cpp", (DL_FUNC) &_egpd_edw_logpmf_cpp, 5},
+    {"_egpd_edw_tails_cpp", (DL_FUNC) &_egpd_edw_tails_cpp, 5},
+    {"_egpd_edw_cell_cpp", (DL_FUNC) &_egpd_edw_cell_cpp, 6},
     {"_egpd_egpd_tb_moments_cpp", (DL_FUNC) &_egpd_egpd_tb_moments_cpp, 3},
     {"_egpd_egpd1d0", (DL_FUNC) &_egpd_egpd1d0, 8},
     {"_egpd_egpd1d12", (DL_FUNC) &_egpd_egpd1d12, 8},

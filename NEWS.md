@@ -1400,6 +1400,46 @@
 
 ## New features
 
+* New count families for light-tailed and bounded counts: the exponentiated
+  discrete Weibull (EDW), its discrete Weibull restriction, and the discretised
+  exponentiated Kies law with a known endpoint. For a latent
+  `F(z) = [1 - exp(-{z/(s(1 - z/M))}^b)]^(alpha/b)` the count `floor(Z)` has
+  support `0, ..., ceiling(M) - 1`; `M = Inf` is EDW, whose tail
+  `P(Y >= y) ~ kappa exp(-(y/s)^b)` (`kappa = alpha/b`) is unbounded and lighter
+  than geometric for `b > 1`. EDW at `b = 1` is DEGPD model 1 at `xi = 0`, and
+  as `b -> Inf` it tends to model 1 at `xi = -1`, so a negative DEGPD shape
+  can be a light, unbounded tail rather than a bound.
+  - `dedw()`, `pedw()`, `qedw()`, `redw()` and `dkies()`, `pkies()`, `qkies()`,
+    `rkies()` (with an `endpoint` argument). Cells are never formed as a
+    difference of two CDFs, and both log tails keep their relative accuracy
+    (`dedw(40, 1, 2, 2, log = TRUE)` is -1600). The quantile functions invert
+    the reported CDF exactly, on the scale and in the tail supplied.
+  - `egpd(family = "edw")` with predictors `(lscale, lb, lalpha)`,
+    `egpd(family = "dweibull")` with `(lscale, lb)` and `alpha = b` on every
+    row, and `egpd(family = "kies", kies.args = list(endpoint = ...))` or
+    `kies.args = list(max_count = ...)` (`M = N + 1`), a number or a data
+    column. A count at or above its endpoint is an error naming the row; a
+    column endpoint must be supplied again in `newdata`. Estimated endpoints
+    are not implemented.
+  - One native kernel (`src/edw_kies.h`) gives the log mass, gradient,
+    Hessian and the third and fourth derivatives used for smoothing-parameter
+    selection, by forward differentiation of the same survival-scale
+    expression. Against 150-digit references on 12 EDW and Kies cells, the
+    derivatives through fourth order agree to 1.1e-14 (scaled), and the log
+    masses on a seeded 300-cell stress grid to 3e-14 (relative).
+  - Starts follow a discrete Weibull regression pilot and a grid of `b` with
+    `alpha = b` and `alpha = 1`. With `restarts = TRUE` (the default) every
+    grid point is a full fit, and for smooth models there are also staged
+    starts from fits with `b` held at 1, 2, 5 and 15. On the climate malaria
+    national series every start from intercepts ran onto a degenerate ridge
+    (`s -> 0`, `b -> 0`, `alpha -> Inf`), while the staged starts reach
+    `b = 13.0`, log-likelihood -1008.2.
+  - `predict(type = "response")` returns `scale`, `b`, `alpha` and the derived
+    `kappa` (Kies also `endpoint` and `max_count`); `simulate()`, `rqresid()`,
+    `confint()` and `distfit(family = "edw", "dweibull", "kies")` support them
+    (Kies through `fix.arg = list(endpoint = M)`). A Wald interval for a
+    predictor on a plateau of its link (`b -> Inf`, `alpha -> 0`) is `NA`.
+
 * `degpd_endpoint()` fits the model-1 DEGPD on its bounded-tail branch with an
   explicit, common support endpoint `M = -sigma_i/xi_i`. `log a` (`a = -1/xi`) and
   `log kappa` take formulas, and `sigma_i = M/a_i`. The `egpd()` formulas are

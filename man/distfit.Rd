@@ -9,8 +9,8 @@ distfit(
   x,
   type = 1,
   family = c("egpd", "degpd", "ziegpd", "zidegpd", "cpegpd", "cpdegpd", "pig", "zipig",
-    "gpig", "zigpig", "bell", "zibell", "gwaring", "begpd", "bdegpd", "bzidegpd",
-    "mdgpd", "zimdgpd"),
+    "gpig", "zigpig", "bell", "zibell", "gwaring", "edw", "dweibull", "kies", "begpd",
+    "bdegpd", "bzidegpd", "mdgpd", "zimdgpd"),
   method = c("mle", "bernstein", "neuralbayes"),
   start = NULL,
   fix.arg = NULL,
@@ -29,8 +29,8 @@ fitegpd(
   x,
   type = 1,
   family = c("egpd", "degpd", "ziegpd", "zidegpd", "cpegpd", "cpdegpd", "pig", "zipig",
-    "gpig", "zigpig", "bell", "zibell", "gwaring", "begpd", "bdegpd", "bzidegpd",
-    "mdgpd", "zimdgpd"),
+    "gpig", "zigpig", "bell", "zibell", "gwaring", "edw", "dweibull", "kies", "begpd",
+    "bdegpd", "bzidegpd", "mdgpd", "zimdgpd"),
   method = c("mle", "bernstein", "neuralbayes"),
   start = NULL,
   fix.arg = NULL,
@@ -64,7 +64,11 @@ Zhu & Joe 2009, native \code{(a, b, c)} parameterisation; \code{type}
 ignored), "zigpig" (zero-inflated GPIG), "bell" (Bell distribution of
 Castellares et al. 2018, native \code{theta} parameterisation; \code{type}
 ignored), "zibell" (zero-inflated Bell), "gwaring" (generalised Waring;
-\code{type} ignored), "begpd" (bivariate EGPD),
+\code{type} ignored), "edw" (exponentiated discrete Weibull, parameters
+\code{scale}, \code{b}, \code{alpha}; see \code{\link{dedw}}), "dweibull" (the
+discrete Weibull, EDW with \code{alpha = b}: \code{scale}, \code{b}), "kies"
+(discretised exponentiated Kies with a known endpoint, which must be given as
+\code{fix.arg = list(endpoint = M)}; see \code{\link{dkies}}), "begpd" (bivariate EGPD),
 "bdegpd" (\[Experimental\] bivariate
 discrete EGPD), "bzidegpd" (\[Experimental\] zero-inflated bivariate
 discrete EGPD), "mdgpd" (\[Experimental\] multivariate MDGPD via

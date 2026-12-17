@@ -42,8 +42,8 @@ composite-Pareto family (\code{"comppareto"}), and the count families
 \code{"pig"}, \code{"zipig"}, \code{"gpig"}, \code{"gpignat"},
 \code{"zigpig"}, \code{"zigpignat"}, \code{"bell"}, \code{"bellnat"},
 \code{"zibell"}, \code{"zibellnat"}, \code{"cmp"}, \code{"prl"},
-\code{"gpois"}, \code{"gwaring"}, \code{"ztgwaring"} and
-\code{"plnorm"}. The fit must keep its data (the default
+\code{"gpois"}, \code{"gwaring"}, \code{"ztgwaring"}, \code{"plnorm"},
+\code{"edw"}, \code{"dweibull"} and \code{"kies"}. The fit must keep its data (the default
 \code{removeData = FALSE}). A non-\code{NULL} \code{seed} is passed to
 \code{\link{set.seed}}, so it resets the global random number stream.
 }

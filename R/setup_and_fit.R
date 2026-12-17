@@ -635,7 +635,7 @@ X
 .egpd_count_families <- c("degpd", "zidegpd", "ztdegpd", "pig", "zipig", "gpig",
                           "gpignat", "zigpig", "zigpignat", "bell", "bellnat",
                           "zibell", "zibellnat", "cmp", "prl", "gpois", "gwaring",
-                          "ztgwaring", "plnorm")
+                          "ztgwaring", "plnorm", "edw", "dweibull", "kies")
 
 .setup.data <- function(data, responsename, formula, family, nms, removeData,
 knots, maxdata, maxspline, compact, sargs, outer, trace, gamma) {
@@ -850,7 +850,8 @@ list(lik.data=lik.data, gotsmooth=gotsmooth, data=data, gams=gams, sandwich=lik.
 ## carrier 5 with kappa -> 0: negREML 447.15 at log kappa -63, 463.22 when refitted at the
 ## same sp, reaching log kappa -18, with the same log-likelihood). A named logical, one
 ## per linear predictor, recorded as fit$plateau by .finalise(). The criterion suits the
-## EGPD-type families and the generalized Waring, whose parameters other than the scale
+## EGPD-type families, the generalized Waring and EDW/discrete Weibull/Kies (b -> Inf or
+## alpha -> 0 are the unidentified limits there), whose parameters other than the scale
 ## (or mean) are shapes, weights and probabilities on log or logit links; for the other
 ## families (where, e.g., a CompPareto threshold on the log scale, or a custom family's
 ## location, can legitimately exceed |eta| = 9) the flags are NA.
@@ -858,7 +859,8 @@ list(lik.data=lik.data, gotsmooth=gotsmooth, data=data, gams=gams, sandwich=lik.
   X <- fit$likdata$X
   out <- rep(NA, length(X))
   names(out) <- names(fit)[seq_along(X)]
-  if (!(as.vector(family) %in% c("egpd", "degpd", "zidegpd", "ztdegpd", "gwaring", "ztgwaring")))
+  if (!(as.vector(family) %in% c("egpd", "degpd", "zidegpd", "ztdegpd", "gwaring", "ztgwaring",
+                                 "edw", "dweibull", "kies")))
     return(out)
   free <- vapply(X, function(Xi) ncol(Xi) > 0L && !.is_pinned_block(Xi), logical(1))
   for (i in seq_along(X))
